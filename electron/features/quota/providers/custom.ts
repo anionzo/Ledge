@@ -41,6 +41,8 @@ import {
   makeWindow,
   moneyString,
   parseJsonSafe,
+  rateLimited,
+  RATE_LIMITED_MESSAGE,
   toIsoInstant,
   valueAtPath
 } from '../util'
@@ -188,6 +190,11 @@ async function readHttp(config: CustomProviderConfig, ctx: ReadContext): Promise
     const res = await httpsRequest({ url, headers, timeoutMs: HTTP_TIMEOUT_MS })
     if (res.status === 401 || res.status === 403) {
       return reading(config, ctx, 'logged-out', 'HTTP source rejected the token', name)
+    }
+    // HTTP 429 is a throttle, not an outage: hand the server's Retry-After to
+    // the cache, which owns the cooldown (see `throttle.ts`).
+    if (res.status === 429) {
+      return rateLimited(reading(config, ctx, 'error', RATE_LIMITED_MESSAGE, name), res, ctx.now)
     }
     if (res.status !== 200 || res.json == null) {
       return reading(config, ctx, 'error', `HTTP source unavailable (HTTP ${res.status})`, name)

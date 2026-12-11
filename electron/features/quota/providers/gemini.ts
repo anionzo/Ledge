@@ -35,6 +35,8 @@ import {
   makeReading,
   makeWindow,
   parseJsonSafe,
+  rateLimited,
+  RATE_LIMITED_MESSAGE,
   recordAt,
   remainingToUsed,
   stringAt,
@@ -80,6 +82,18 @@ class SignedOutError extends Error {
   constructor(message: string) {
     super(message)
     this.name = 'SignedOutError'
+  }
+}
+
+/**
+ * The token endpoint answered 429. Not a sign-out — the credential is fine and
+ * telling the user to run `agy` would send them round a loop that cannot help —
+ * so it carries the response headers up to the `Retry-After` handling.
+ */
+class RateLimitedError extends Error {
+  constructor(readonly headers: Record<string, string>) {
+    super(RATE_LIMITED_MESSAGE)
+    this.name = 'RateLimitedError'
   }
 }
 
@@ -202,6 +216,7 @@ async function getAccessToken(ctx: ReadContext): Promise<string> {
 
   const refreshed = asRecord(res.json)
   const newToken = typeof refreshed?.access_token === 'string' ? refreshed.access_token : null
+  if (res.status === 429) throw new RateLimitedError(res.headers)
   if (res.status !== 200 || !newToken) {
     // Deliberately does not include the response body: a failed token
     // exchange can echo the refresh token back in its error payload.
@@ -337,6 +352,9 @@ async function read(ctx: ReadContext): Promise<QuotaReading> {
     if (err instanceof PermissionError) {
       return reading(ctx, 'permission-required', err.message)
     }
+    if (err instanceof RateLimitedError) {
+      return rateLimited(reading(ctx, 'error', RATE_LIMITED_MESSAGE), err, ctx.now)
+    }
     if (err instanceof SignedOutError) {
       const installed = await isInstalled(ctx)
       return installed
@@ -371,6 +389,10 @@ async function read(ctx: ReadContext): Promise<QuotaReading> {
       return reading(ctx, 'logged-out', 'OAuth token rejected — sign in with: agy')
     }
 
+    if (loaded.status === 429) {
+      return rateLimited(reading(ctx, 'error', RATE_LIMITED_MESSAGE), loaded, ctx.now)
+    }
+
     const project = stringAt(loaded.json, 'cloudaicompanionProject')
     const paidTier = stringAt(recordAt(loaded.json, 'paidTier'), 'name')
     const currentTier = stringAt(recordAt(loaded.json, 'currentTier'), 'name')
@@ -389,6 +411,10 @@ async function read(ctx: ReadContext): Promise<QuotaReading> {
       body: payload,
       timeoutMs: 20_000
     })
+
+    if (summary.status === 429) {
+      return rateLimited(reading(ctx, 'error', RATE_LIMITED_MESSAGE, modelName), summary, ctx.now)
+    }
 
     const groups = arrayAt(summary.json, 'groups')
     if (summary.status !== 200 || groups.length === 0) {

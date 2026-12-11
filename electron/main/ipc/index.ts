@@ -96,8 +96,11 @@ export function registerCoreIpc(deps: IpcDeps): void {
 
   // ── Gauge ────────────────────────────────────────────────────────────────
   handle('gauge:snapshot', () => getSnapshot())
-  // `force` — this channel exists precisely to bypass the per-provider TTL;
-  // the scheduled refresh in main/index.ts is the one that respects it.
+  // `force` — this channel exists precisely to bypass the per-provider TTL and
+  // the failure backoff; the scheduled refresh in main/index.ts is the one that
+  // respects them. It does NOT bypass a 429 cooldown: a provider that asked us
+  // to wait gets no request until then, however often the button is pressed
+  // (see `ReadingCache.read`). The reading it gets back says how long is left.
   handle('gauge:refresh', () => refresh({ force: true }))
 
   handle('gauge:history', (_event, providerId) => {

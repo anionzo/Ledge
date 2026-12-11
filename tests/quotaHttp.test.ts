@@ -23,7 +23,8 @@ import {
   HttpError,
   httpsRequest,
   isBlockedAddress,
-  MAX_BODY_BYTES
+  MAX_BODY_BYTES,
+  normalizeHeaders
 } from '../electron/features/quota/http'
 import { errorMessage, redact } from '../electron/features/quota/util'
 
@@ -282,7 +283,7 @@ describe('httpsRequest > settles exactly once', () => {
         url: `https://127.0.0.1:${server.port}/`,
         timeoutMs: 50
       })
-      expect(result).toEqual({ status: 200, json: { ok: true } })
+      expect(result).toMatchObject({ status: 200, json: { ok: true } })
       // Outlive the timeoutMs window the deadline was armed for.
       await new Promise((r) => setTimeout(r, 150))
       expect(unhandled).toEqual([])
@@ -311,6 +312,48 @@ describe('httpsRequest > status handling', () => {
       expect(result.json).toEqual(body)
     })
   }
+})
+
+describe('httpsRequest > response headers', () => {
+  it('returns response headers with lower-case names, so Retry-After is readable', async () => {
+    const server = await startHttpsServer((_req, res) => {
+      res.writeHead(429, { 'Content-Type': 'application/json', 'Retry-After': '120' })
+      res.end('{}')
+    })
+    const result = await httpsRequest({ url: `https://127.0.0.1:${server.port}/` })
+    expect(result.status).toBe(429)
+    expect(result.headers['retry-after']).toBe('120')
+    expect(Object.keys(result.headers).every((name) => name === name.toLowerCase())).toBe(true)
+  })
+
+  it('still resolves headers when the body is not JSON', async () => {
+    const server = await startHttpsServer((_req, res) => {
+      res.writeHead(429, { 'Retry-After': '0' })
+      res.end('slow down')
+    })
+    const result = await httpsRequest({ url: `https://127.0.0.1:${server.port}/` })
+    expect(result.json).toBeNull()
+    expect(result.headers['retry-after']).toBe('0')
+  })
+
+  it('never echoes a request header back in the response headers', async () => {
+    const server = await startHttpsServer((_req, res) => {
+      res.writeHead(200)
+      res.end('{}')
+    })
+    const result = await httpsRequest({
+      url: `https://127.0.0.1:${server.port}/`,
+      headers: { Authorization: 'Bearer secret-token-value' }
+    })
+    expect(JSON.stringify(result.headers)).not.toContain('secret-token-value')
+  })
+
+  it('normalizeHeaders lower-cases names, joins repeats and skips undefined', () => {
+    expect(
+      normalizeHeaders({ 'Retry-After': '5', 'Set-Cookie': ['a=1', 'b=2'], 'X-Gone': undefined })
+    ).toEqual({ 'retry-after': '5', 'set-cookie': 'a=1, b=2' })
+    expect(normalizeHeaders(undefined)).toEqual({})
+  })
 })
 
 describe('link-local address guard', () => {

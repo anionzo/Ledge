@@ -13,11 +13,18 @@
  *    through, because a five-minute-old number presented as current is a lie.
  *  - the fingerprint helpers let the main process skip an IPC push when
  *    nothing a user could see has changed.
+ *
+ * A fourth concern sits on top of the first: HTTP 429. A provider that answers
+ * 429 is throttling us, not failing, so `read` runs it through the per-provider
+ * state machine in `throttle.ts` — a flat, escalating cooldown that the manual
+ * `force` refresh cannot bypass, that does not feed the failure backoff above,
+ * and that `index.ts` persists across restarts.
  */
 import type { QuotaReading, QuotaSnapshot } from '../../../shared/types/quota'
 import { STALE_TTL_MS } from '../../../shared/types/quota'
 import type { QuotaProvider, ReadContext } from './provider'
-import { makeReading } from './util'
+import { RATE_LIMITED_MESSAGE, makeReading } from './util'
+import { ThrottleTracker, type ThrottleEntry } from './throttle'
 
 /** Ceiling on the backoff, ported from READER_MAX_BACKOFF_MS. */
 export const MAX_BACKOFF_MS = 5 * 60 * 1000
@@ -43,11 +50,78 @@ function clone(reading: QuotaReading): QuotaReading {
   return { ...reading }
 }
 
+/**
+ * A reading for a provider we are not allowed to ask yet.
+ *
+ * Carries no numbers — `keepLastKnown` is what puts a recent real reading
+ * behind it, marked stale, when there is one. `retryAt` is the real end of the
+ * cooldown, so the "try again in ~Xm" the user reads is the time that is true.
+ */
+function cooldownReading(
+  provider: QuotaProvider,
+  ctx: ReadContext,
+  until: number,
+  modelName: string | null
+): QuotaReading {
+  return {
+    ...makeReading({
+      providerId: provider.id,
+      displayName: provider.displayName,
+      modelName,
+      state: 'error',
+      message: RATE_LIMITED_MESSAGE,
+      now: ctx.now,
+      alertThreshold: ctx.alertThreshold
+    }),
+    rateLimit: { retryAt: new Date(until).toISOString() }
+  }
+}
+
 export class ReadingCache {
   private entries = new Map<string, CacheEntry>()
+  private readonly throttles = new ThrottleTracker()
+  private persistThrottles: ((entries: Record<string, ThrottleEntry>) => void) | null = null
+  /** What was last handed to `persistThrottles`, to write only on a change. */
+  private persistedThrottles = '{}'
 
   clear(): void {
     this.entries.clear()
+    this.throttles.clear()
+    this.persistedThrottles = '{}'
+  }
+
+  /**
+   * Load cooldowns remembered from a previous run. Called once per engine
+   * configuration, before the first read. Replaces whatever is in memory.
+   */
+  hydrateThrottles(entries: Record<string, ThrottleEntry>): void {
+    this.throttles.hydrate(entries)
+    this.persistedThrottles = JSON.stringify(entries)
+  }
+
+  /** Where throttle changes are saved. Null (the default) means in memory only. */
+  setThrottlePersistence(save: ((entries: Record<string, ThrottleEntry>) => void) | null): void {
+    this.persistThrottles = save
+  }
+
+  /** Test/diagnostic view of a provider's throttle level (0 = not throttled). */
+  throttleLevel(providerId: string): number {
+    const state = this.throttles.get(providerId)
+    return state.phase === 'throttled' ? state.level : 0
+  }
+
+  /** Save the throttle table if it changed since the last save. Never throws. */
+  private flushThrottles(now: number): void {
+    if (!this.persistThrottles) return
+    const snapshot = this.throttles.snapshot(now)
+    const serialised = JSON.stringify(snapshot)
+    if (serialised === this.persistedThrottles) return
+    this.persistedThrottles = serialised
+    try {
+      this.persistThrottles(snapshot)
+    } catch (err) {
+      console.error('[quota] persisting cooldown failed', err)
+    }
   }
 
   /** Test/diagnostic view of the consecutive-failure count. */
@@ -78,6 +152,18 @@ export class ReadingCache {
     // Single flight: a concurrent caller joins the read already in progress
     // rather than opening a second connection with the same credential.
     if (existing.inFlight) return existing.inFlight.then(clone)
+
+    // The cooldown gate. It comes before the `force` check on purpose: a
+    // manual refresh may skip the normal poll schedule and the failure
+    // backoff, but it may NOT send a request into a limit the provider has
+    // told us about — that is the very thing that earns the next, longer 429.
+    const cooldownMs = this.throttles.remainingMs(provider.id, ctx.now)
+    if (cooldownMs > 0) {
+      return Promise.resolve(
+        cooldownReading(provider, ctx, ctx.now + cooldownMs, existing.reading?.modelName ?? null)
+      )
+    }
+
     if (!force && existing.reading && existing.nextPollAt > ctx.now) {
       return Promise.resolve(clone(existing.reading))
     }
@@ -95,16 +181,43 @@ export class ReadingCache {
           alertThreshold: ctx.alertThreshold
         })
       )
-      .then((reading) => {
-        const ok = reading.state === 'ok'
-        const failures = ok ? 0 : existing.failures + 1
-        const delay = ok ? provider.ttlMs : backoffDelay(provider.ttlMs, failures)
-        this.entries.set(provider.id, {
-          reading,
-          failures,
-          nextPollAt: ctx.now + delay,
-          inFlight: null
-        })
+      .then((read) => {
+        let reading = read
+        let failures: number
+        let nextPollAt: number
+
+        if (reading.state === 'ok') {
+          // The first success ends any throttle. A provider claiming both `ok`
+          // and a rate limit is contradicting itself; the numbers win, the
+          // flag is dropped.
+          this.throttles.succeeded(provider.id)
+          if (reading.rateLimit) {
+            const { rateLimit: _dropped, ...clean } = reading
+            reading = clean
+          }
+          failures = 0
+          nextPollAt = ctx.now + provider.ttlMs
+        } else if (reading.rateLimit) {
+          // A throttle is not a failure: the flat, escalating cooldown replaces
+          // the exponential backoff, and the failure count is left alone so
+          // the two schedules cannot compound.
+          const hintAt = reading.rateLimit.retryAt ? Date.parse(reading.rateLimit.retryAt) : NaN
+          const hintMs = Number.isFinite(hintAt) ? hintAt - ctx.now : null
+          const state = this.throttles.rateLimited(provider.id, ctx.now, hintMs)
+          const until = state.phase === 'throttled' ? state.until : ctx.now
+          reading = { ...reading, rateLimit: { retryAt: new Date(until).toISOString() } }
+          failures = existing.failures
+          nextPollAt = until
+        } else {
+          // Any other failure keeps the old backoff and does not touch the
+          // throttle level.
+          this.throttles.otherFailure(provider.id)
+          failures = existing.failures + 1
+          nextPollAt = ctx.now + backoffDelay(provider.ttlMs, failures)
+        }
+
+        this.entries.set(provider.id, { reading, failures, nextPollAt, inFlight: null })
+        this.flushThrottles(ctx.now)
         return clone(reading)
       })
 
@@ -173,10 +286,15 @@ export function keepLastKnown(
       : Number.POSITIVE_INFINITY
     if (ageMs > staleTtlMs) return clone(reading)
 
+    // A throttle the old reading carried belongs to the old refresh. Only the
+    // failure being merged now decides whether the retained number is
+    // rate-limited.
+    const { rateLimit: _previous, ...kept } = old
     return {
-      ...old,
+      ...kept,
       stale: true,
-      message: reading.message ?? 'Usage refresh failed'
+      message: reading.message ?? 'Usage refresh failed',
+      ...(reading.rateLimit ? { rateLimit: { ...reading.rateLimit } } : {})
     }
   })
 }
@@ -202,7 +320,10 @@ export function readingFingerprint(reading: QuotaReading): string {
     // change and trigger a push even while the percentages stand still. Note
     // `cost` stays excluded — see `withCost` in index.ts for why.
     reading.pace ?? '',
-    reading.stale ? 'stale' : 'fresh'
+    reading.stale ? 'stale' : 'fresh',
+    // The retry instant is what the row prints, so a moved cooldown (the next
+    // rung of the ladder) is a visible change even if nothing else moved.
+    reading.rateLimit ? `rl@${reading.rateLimit.retryAt ?? ''}` : ''
   ].join(':')
 }
 

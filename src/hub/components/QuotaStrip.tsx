@@ -19,8 +19,9 @@ import { memo } from 'react'
 import type { QuotaReading, QuotaSeverity } from '../../../shared/types/quota'
 import type { PanelSide } from '../../../shared/types/settings'
 import { t } from '../../i18n'
+import { useCoarseNow } from '../../lib/clock'
 import { Fold, Icon, Odometer } from '../../ui'
-import { ProviderRow } from '../../gauge/components/ProviderRow'
+import { ProviderRow, rateLimitText } from '../../gauge/components/ProviderRow'
 import { ProviderBrandIcon } from '../../gauge/components/ProviderBrandIcon'
 import { dotSeverity, hasNumber, isBalance } from '../../gauge/readings'
 
@@ -81,6 +82,7 @@ function QuotaStripImpl({
   onRetry,
   retrying
 }: QuotaStripProps) {
+  const now = useCoarseNow()
   return (
     <div className="bz-quota" data-expanded={expanded || undefined}>
       <div className="bz-quota-strip bz-row">
@@ -90,6 +92,10 @@ function QuotaStripImpl({
           <div className="bz-quota-chips bz-row-fill">
             {readings.map((reading) => {
               const { value, valSeverity, chipSeverity, muted } = chipInfo(reading)
+              // A throttled provider says so on hover and to a screen reader;
+              // the chip itself keeps its number or its dash, never a new one.
+              const throttle = rateLimitText(reading, now)
+              const label = throttle ? `${reading.displayName} · ${throttle}` : reading.displayName
               return (
                 <button
                   key={reading.providerId}
@@ -99,8 +105,8 @@ function QuotaStripImpl({
                   data-muted={muted || undefined}
                   data-pace={reading.pace === 'hot' ? 'hot' : undefined}
                   onClick={() => onOpenDetail(reading.providerId)}
-                  title={reading.displayName}
-                  aria-label={reading.displayName}
+                  title={label}
+                  aria-label={label}
                 >
                   <ProviderBrandIcon
                     id={reading.providerId}

@@ -41,6 +41,25 @@ export interface HttpsResponse {
   status: number
   /** Parsed JSON body, or null when the body was empty or not JSON. */
   json: unknown
+  /**
+   * Response headers, names lower-cased. A header sent more than once is
+   * joined with ", ". Never contains request headers, so nothing here can echo
+   * a credential back.
+   */
+  headers: Record<string, string>
+}
+
+/** Flatten node's header bag into plain lower-case string pairs. */
+export function normalizeHeaders(
+  raw: Record<string, string | string[] | undefined> | undefined
+): Record<string, string> {
+  const out: Record<string, string> = {}
+  if (!raw) return out
+  for (const [name, value] of Object.entries(raw)) {
+    if (value === undefined) continue
+    out[name.toLowerCase()] = Array.isArray(value) ? value.join(', ') : value
+  }
+  return out
 }
 
 export class HttpError extends Error {
@@ -165,7 +184,8 @@ export async function httpsRequest(options: HttpsRequestOptions): Promise<HttpsR
               json = null
             }
           }
-          finish(() => resolve({ status: res.statusCode ?? 0, json }))
+          const headers = normalizeHeaders(res.headers)
+          finish(() => resolve({ status: res.statusCode ?? 0, json, headers }))
         })
       }
     )
