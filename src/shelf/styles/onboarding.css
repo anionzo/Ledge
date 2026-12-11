@@ -17,7 +17,7 @@
   /* Inert backdrop: a wash over the panel, no pointer capture. */
   background: color-mix(in srgb, var(--bz-ground) 55%, transparent);
   pointer-events: none;
-  animation: bz-onboard-fade var(--bz-open-ms) var(--bz-spring);
+  animation: bz-onboard-fade var(--bz-dur-slow) var(--bz-ease-out);
 }
 
 .bz-onboard-card {
@@ -30,7 +30,7 @@
   border: 1px solid var(--bz-rule);
   border-radius: var(--bz-radius);
   box-shadow: 0 12px 32px var(--bz-rim-hairline);
-  animation: bz-onboard-rise var(--bz-open-ms) var(--bz-spring);
+  animation: bz-onboard-rise var(--bz-dur-slow) var(--bz-ease-out);
 }
 
 .bz-onboard-icon {
@@ -79,7 +79,7 @@
   height: 6px;
   border-radius: 50%;
   background: var(--bz-rule);
-  transition: background var(--bz-close-ms) var(--bz-spring);
+  transition: background-color var(--bz-dur-fast) var(--bz-ease-out);
 }
 
 .bz-onboard-dot[data-active] {

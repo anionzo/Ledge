@@ -191,21 +191,90 @@
 }
 
 /* ── Motion ──────────────────────────────────────────────────────────────── */
+/*
+ * The only file in the renderer allowed to spell a millisecond or a curve.
+ * Every transition and animation elsewhere names a property and reads its
+ * duration and easing from here, so reduced motion is one switch (the two
+ * blocks below zero the durations) and the whole product moves on one clock.
+ *
+ * Rules the scale encodes (Design & Motion Playbook §6.3–6.4):
+ *   - never `ease-in` for anything interactive — it reads as lag;
+ *   - closing/leaving is ~2/3 of opening and never springs;
+ *   - data (arcs, bars, digits) never overshoots — a bar that springs past
+ *     95% is, for a few frames, showing a number nobody reported.
+ */
 :root {
-  /* The Edge-Drop "out" curve: everything eases to rest along it. */
-  --bz-spring: cubic-bezier(0.22, 1, 0.36, 1);
-  /* The Edge-Drop overshoot, for entrances that should land with a little
-     spring rather than easing flat to rest. */
-  --bz-spring-overshoot: cubic-bezier(0.34, 1.56, 0.64, 1);
+  /* Curves. `ease-out` arrives, leaves, opens, closes, hovers. `inout` is for
+     something already on screen changing size. `spring` is the rare
+     confirmation on a small (<= 32px) mark. */
+  --bz-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --bz-ease-inout: cubic-bezier(0.65, 0, 0.35, 1);
+  --bz-ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --bz-ease-linear: linear;
+
+  /* Duration scale, by how often a thing is seen. */
+  --bz-dur-fast: 120ms; /* hover, press, close/leave, keyboard menus */
+  --bz-dur-base: 180ms; /* a row arriving, an icon or short label swapping */
+  --bz-dur-slow: 280ms; /* a meter changing value, a main panel sliding */
+  --bz-dur-travel: 420ms; /* odometer digits, moving across a container */
+  --bz-dur-celebrate: 760ms; /* budget for a rare 2–3 beat confirmation */
+
+  /* A sampled critically-ish damped spring (stiffness 380, damping 34,
+     zeta ~0.87): 90% of the way in ~170ms, peak only 1.004, so it never
+     visibly overshoots on the blurred panel. Always paired with its own
+     duration — the curve is the spring only over exactly 410ms. */
+  --bz-ease-glide: linear(
+    0, 0.024, 0.084, 0.165, 0.257, 0.351, 0.443, 0.529, 0.607, 0.677,
+    0.738, 0.79, 0.834, 0.871, 0.901, 0.926, 0.945, 0.961, 0.973, 0.982,
+    0.989, 0.994, 0.998, 1, 1.002, 1.003, 1.003, 1.004, 1.004, 1.003,
+    1.003, 1.003, 1.003, 1.002, 1
+  );
+  --bz-dur-glide: 410ms;
+
+  /* Choreography steps. */
+  --bz-stagger: 30ms; /* sheet header -> body -> footer */
+  --bz-odo-carry: 40ms; /* odometer carry, per digit, right to left */
+  --bz-odo-carry-max: 240ms;
+
+  /* Long one-off flourishes that already existed, now named. The beacon fade
+     is deliberately NOT zeroed under reduced motion: the renderer unmounts the
+     beacon on animationend, and the fade carries the meaning. */
+  --bz-dur-beacon: 640ms;
+  --bz-dur-beacon-fade: 420ms;
+  --bz-dur-flare-bulge: 900ms;
+  --bz-dur-flare-tick: 700ms;
+  --bz-dur-flare-core: 620ms;
+  --bz-dur-flare-spark: 820ms;
+  --bz-flare-spark-step: 18ms;
+
+  /* Loops that only run while something is genuinely in progress (a refresh
+     spinner, a hotkey being recorded). Both are switched off by explicit
+     `animation: none` rules under reduced motion, not by these values. */
+  --bz-dur-spin: 900ms;
+  --bz-dur-spin-slow: 1100ms;
+  --bz-dur-breathe: 1100ms;
+
+  /* Legacy names, kept so nothing that still reads them changes behaviour.
+     New CSS uses the scale above. */
+  --bz-spring: var(--bz-ease-out);
+  --bz-spring-overshoot: var(--bz-ease-spring);
   --bz-open-ms: 280ms;
   --bz-close-ms: 180ms;
-  /* Interaction timings: fast for hovers and taps, base for content moves. */
   --bz-fast: 140ms;
   --bz-base: 240ms;
 }
 
 @media (prefers-reduced-motion: reduce) {
   :root {
+    --bz-dur-fast: 0ms;
+    --bz-dur-base: 0ms;
+    --bz-dur-slow: 0ms;
+    --bz-dur-travel: 0ms;
+    --bz-dur-celebrate: 0ms;
+    --bz-dur-glide: 0ms;
+    --bz-stagger: 0ms;
+    --bz-odo-carry: 0ms;
+    --bz-odo-carry-max: 0ms;
     --bz-open-ms: 0ms;
     --bz-close-ms: 0ms;
     --bz-fast: 0ms;
@@ -216,6 +285,15 @@
 /* Set by the main process when the user turns motion off in Settings, so the
    preference works even where the OS-level media query does not apply. */
 :root[data-reduce-motion='true'] {
+  --bz-dur-fast: 0ms;
+  --bz-dur-base: 0ms;
+  --bz-dur-slow: 0ms;
+  --bz-dur-travel: 0ms;
+  --bz-dur-celebrate: 0ms;
+  --bz-dur-glide: 0ms;
+  --bz-stagger: 0ms;
+  --bz-odo-carry: 0ms;
+  --bz-odo-carry-max: 0ms;
   --bz-open-ms: 0ms;
   --bz-close-ms: 0ms;
   --bz-fast: 0ms;

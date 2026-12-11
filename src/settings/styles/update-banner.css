@@ -42,7 +42,7 @@
 }
 
 .bz-update-banner-spin {
-  animation: bz-update-banner-spin 1.1s linear infinite;
+  animation: bz-update-banner-spin var(--bz-dur-spin-slow) var(--bz-ease-linear) infinite;
 }
 
 @keyframes bz-update-banner-spin {

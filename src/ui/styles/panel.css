@@ -54,8 +54,8 @@ body {
      `will-change` promotes the layer before the first frame instead of during
      it, which is where the initial hitch came from. */
   transition:
-    opacity var(--bz-open-ms) var(--bz-spring),
-    transform var(--bz-open-ms) var(--bz-spring);
+    opacity var(--bz-dur-slow) var(--bz-ease-out),
+    transform var(--bz-dur-slow) var(--bz-ease-out);
   will-change: transform, opacity;
 }
 
@@ -63,8 +63,8 @@ body {
   opacity: 0;
   /* Exit is quicker and plain-eased: no overshoot on the way out. */
   transition:
-    opacity var(--bz-close-ms) var(--bz-spring),
-    transform var(--bz-close-ms) var(--bz-spring);
+    opacity var(--bz-dur-base) var(--bz-ease-out),
+    transform var(--bz-dur-base) var(--bz-ease-out);
 }
 
 /* Fully clear of the viewport. A pure translate, deliberately — the `scale(0.98)`
@@ -169,7 +169,7 @@ body {
      around the entire panel would be shouting. An inset hairline is enough. */
   outline: none;
   box-shadow: inset 0 0 0 1px var(--bz-rim-hairline);
-  transition: box-shadow var(--bz-fast) var(--bz-spring);
+  transition: box-shadow var(--bz-dur-fast) var(--bz-ease-out);
 }
 
 .bz-panel-body::-webkit-scrollbar {
@@ -187,7 +187,7 @@ body {
   /* Inset by a transparent border so the thumb does not touch the panel edge. */
   background-clip: padding-box;
   border: 2px solid transparent;
-  transition: background-color var(--bz-fast) var(--bz-spring);
+  transition: background-color var(--bz-dur-fast) var(--bz-ease-out);
 }
 
 .bz-panel-body:hover::-webkit-scrollbar-thumb,

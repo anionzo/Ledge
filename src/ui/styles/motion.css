@@ -1,0 +1,187 @@
+/**
+ * Motion primitives shared by every surface: the fold, the odometer and the
+ * sliding indicator pill. Durations and curves come from tokens.css only;
+ * both reduced-motion signals zero them there, and the explicit rules at the
+ * bottom remove what a zero duration alone would not.
+ */
+
+/* ── Fold ────────────────────────────────────────────────────────────────── */
+
+/* Closed is the resting state, so its transition is the CLOSE: short and flat. */
+.bz-fold {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows var(--bz-dur-fast) var(--bz-ease-out),
+    opacity var(--bz-dur-fast) var(--bz-ease-out);
+}
+
+/* Open rides the glide spring for the track, and fades in on the base clock
+   so the content is legible well before the spring has fully settled. */
+.bz-fold[data-open] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transition:
+    grid-template-rows var(--bz-dur-glide) var(--bz-ease-glide),
+    opacity var(--bz-dur-base) var(--bz-ease-out);
+}
+
+/* Padding and borders belong on a child of this, never on it: anything that
+   gives the grid item a size of its own stops the row reaching zero. */
+.bz-fold-inner {
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* ── Odometer ────────────────────────────────────────────────────────────── */
+
+.bz-odo {
+  display: inline-flex;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.bz-odo-glyphs {
+  display: inline-flex;
+}
+
+.bz-odo-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* One digit's window: the outgoing and incoming digit share a cell and the
+   cell clips them, so only one is ever fully visible. */
+.bz-odo-slot {
+  display: inline-grid;
+  overflow: hidden;
+}
+
+.bz-odo-slot > span {
+  grid-area: 1 / 1;
+  animation-duration: var(--bz-dur-travel);
+  animation-timing-function: var(--bz-ease-out);
+  animation-fill-mode: both;
+  /* The carry ripples right-to-left, one step per changed digit, capped. */
+  animation-delay: min(calc(var(--bz-odo-carry) * var(--bz-odo-i, 0)), var(--bz-odo-carry-max));
+}
+
+/* A rise rolls up: the new digit comes from below, the old one exits above. */
+.bz-odo-slot[data-dir='up'] .bz-odo-next {
+  animation-name: bz-odo-in-up;
+}
+.bz-odo-slot[data-dir='up'] .bz-odo-prev {
+  animation-name: bz-odo-out-up;
+}
+.bz-odo-slot[data-dir='down'] .bz-odo-next {
+  animation-name: bz-odo-in-down;
+}
+.bz-odo-slot[data-dir='down'] .bz-odo-prev {
+  animation-name: bz-odo-out-down;
+}
+
+/* A faint blur only around peak speed, never at rest; no keyframe past the
+   destination, so a digit cannot overshoot its baseline. */
+@keyframes bz-odo-in-up {
+  from {
+    translate: 0 100%;
+  }
+  15% {
+    filter: blur(1.5px);
+  }
+  to {
+    translate: 0 0;
+    filter: none;
+  }
+}
+@keyframes bz-odo-out-up {
+  from {
+    translate: 0 0;
+  }
+  15% {
+    filter: blur(1.5px);
+  }
+  to {
+    translate: 0 -100%;
+    filter: none;
+  }
+}
+@keyframes bz-odo-in-down {
+  from {
+    translate: 0 -100%;
+  }
+  15% {
+    filter: blur(1.5px);
+  }
+  to {
+    translate: 0 0;
+    filter: none;
+  }
+}
+@keyframes bz-odo-out-down {
+  from {
+    translate: 0 0;
+  }
+  15% {
+    filter: blur(1.5px);
+  }
+  to {
+    translate: 0 100%;
+    filter: none;
+  }
+}
+
+/* ── Sliding indicator pill ──────────────────────────────────────────────── */
+
+/* Positioned by useSlidingIndicator with a transform only. It sits under the
+   options (they are lifted above it), never takes the pointer, and stays
+   invisible until it has been measured once. */
+.bz-indicator {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  pointer-events: none;
+  transform-origin: 0 0;
+  opacity: 0;
+}
+
+.bz-indicator[data-ready] {
+  opacity: 1;
+}
+
+/* ── Reduced motion ──────────────────────────────────────────────────────── */
+
+@media (prefers-reduced-motion: reduce) {
+  .bz-fold,
+  .bz-fold[data-open] {
+    transition: none;
+  }
+  .bz-odo-slot > span {
+    animation: none;
+  }
+  .bz-odo-prev {
+    visibility: hidden;
+  }
+}
+
+:root[data-reduce-motion='true'] .bz-fold,
+:root[data-reduce-motion='true'] .bz-fold[data-open] {
+  transition: none;
+}
+
+:root[data-reduce-motion='true'] .bz-odo-slot > span {
+  animation: none;
+}
+
+:root[data-reduce-motion='true'] .bz-odo-prev {
+  visibility: hidden;
+}

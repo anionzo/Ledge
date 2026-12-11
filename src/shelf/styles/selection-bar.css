@@ -23,7 +23,7 @@
 /* Slides up from the edge it is pinned to, so it reads as the panel growing a
    bar rather than a dialog arriving. */
 .bz-panel-footer:has(.bz-selection) {
-  animation: bz-selection-in var(--bz-open-ms) var(--bz-spring);
+  animation: bz-selection-in var(--bz-dur-slow) var(--bz-ease-out);
 }
 
 @keyframes bz-selection-in {

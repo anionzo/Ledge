@@ -16,12 +16,13 @@ import {
   type UsageSample
 } from '../../../shared/types/quota'
 import type { PanelSide } from '../../../shared/types/settings'
+import type { CSSProperties } from 'react'
 import { modelPrice } from '../../../shared/pricing'
 import { useCoarseNow } from '../../lib/clock'
 import { useInvoke } from '../../lib/bridge'
 import { EM_DASH, formatClock, humaniseDuration, msUntil } from '../../lib/format'
 import { t } from '../../i18n'
-import { Button, Chip, Ring, Sheet } from '../../ui'
+import { Button, Chip, Ring, Sheet, useLatest } from '../../ui'
 import { hasNumber, isBalance, presentState, ringLabel } from '../readings'
 import { BalanceMeter } from './BalanceMeter'
 import '../styles/provider-sheet.css'
@@ -42,16 +43,19 @@ export interface ProviderSheetProps {
 }
 
 export function ProviderSheet({
-  reading,
+  reading: liveReading,
   side,
   alertThreshold,
   onClose,
   onRefresh,
   refreshing
 }: ProviderSheetProps) {
+  // The exit frames show the reading that was on screen — the same numbers,
+  // fading out — never a placeholder and never a newer one.
+  const reading = useLatest(liveReading)
   return (
     <Sheet
-      open={reading !== null}
+      open={liveReading !== null}
       onClose={onClose}
       side={side}
       title={reading?.displayName ?? t('gauge.title')}
@@ -267,7 +271,15 @@ function WindowRow({
       </div>
 
       <div className="bz-window-track" data-unknown={value === null ? true : undefined}>
-        {value !== null && <div className="bz-window-fill" style={{ width: `${value}%` }} />}
+        {/* Drawn as a scale of a full-width bar, not as a width: the change
+            between two readings is then a composited transform. The value
+            itself is untouched — 0..1 of the same clamped percentage. */}
+        {value !== null && (
+          <div
+            className="bz-window-fill"
+            style={{ '--bz-fill': value / 100 } as CSSProperties}
+          />
+        )}
       </div>
 
       <p className="bz-window-reset">

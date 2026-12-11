@@ -35,8 +35,27 @@
   box-shadow: inset 0 0 0 2px var(--bz-rim);
 }
 
+/* The card that just took a drop sticks it: one 1% swell and back, once
+   (lvq9pf #9). A confirmation, so it may be felt — but on the slow clock and
+   flat ease-out, never a bounce, and it never repeats. */
+.bz-item[data-stick] {
+  animation: bz-drop-stick var(--bz-dur-slow) var(--bz-ease-out);
+}
+
+@keyframes bz-drop-stick {
+  0% {
+    scale: 1;
+  }
+  40% {
+    scale: 1.01;
+  }
+  100% {
+    scale: 1;
+  }
+}
+
 .bz-item-caret {
-  transition: rotate var(--bz-close-ms) var(--bz-spring);
+  transition: rotate var(--bz-dur-base) var(--bz-ease-out);
 }
 
 .bz-item-caret[data-open] {
@@ -48,63 +67,35 @@
 }
 
 /*
- * The lift overshoots; the press does not.
+ * The frequency gate (Playbook 6.4.1).
  *
- * This is where bounce belongs — a 2px travel on a small opaque element, not
- * on the blurred full-height panel where the same curve cost a re-raster per
- * frame and read as a jolt. Coming up, the card passes its resting height and
- * settles, which is what makes it feel like it has weight. Going back down
- * under a click it lands flat and immediately, because a press should feel
- * like something stopping, not like something wobbling.
+ * A row is crossed by the pointer hundreds of times a day — sweeping down a
+ * list of two hundred cards. Anything that moves on hover turns that sweep
+ * into a ripple chasing the cursor, so a row only changes colour: ground and
+ * hairline, on the fast clock, flat. No lift, no shadow, no overshoot. A row
+ * also does not scale under a press (1.0); the click itself is the feedback.
  *
- * Reduced motion needs no separate rule: the tokens zero every duration, so
- * the curve has nothing to travel over.
+ * Achromatic only: colour here would read as a severity or selection cue.
  */
 .bz-item {
   transition:
-    background var(--bz-fast) var(--bz-spring),
-    transform var(--bz-base) var(--bz-spring-overshoot),
-    box-shadow var(--bz-fast) var(--bz-spring);
+    background-color var(--bz-dur-fast) var(--bz-ease-out),
+    box-shadow var(--bz-dur-fast) var(--bz-ease-out);
 }
 
-/* A barely-there raised state — this is Operate mode, scanned fast, so the
-   lift stays a single pixel and the shadow stays soft. Achromatic only: color
-   here would wrongly read as a severity or selection cue. */
 .bz-item:hover {
   background: var(--bz-panel-2);
-  transform: translateY(-2px);
-  box-shadow:
-    var(--bz-lift),
-    inset 0 0 0 1px var(--bz-rule-soft);
-  z-index: 1;
-}
-
-/* Press settles the lift back down immediately and flat — a quick tactile
-   confirmation. Overriding the duration here is the point: the spring is for
-   arriving, not for leaving. */
-.bz-item:active {
-  transform: translateY(0);
-  transition: transform var(--bz-fast) var(--bz-spring);
-}
-
-/* The mark no longer lifts on its own.
-   The card already rises 1px under the pointer, and lifting a child by the
-   same amount inside it stacked two movements into one gesture — the mark
-   travelled 2px while everything around it travelled 1, which is what read as
-   a wobble. The transition stays for anything else that transforms the mark. */
-.bz-item-mark {
-  transition: transform var(--bz-fast) var(--bz-spring);
+  box-shadow: inset 0 0 0 1px var(--bz-rule-soft);
 }
 
 /* Selection has to read as a fact, not an animation — the background swap
    skips the card's own transition so it never lags a click or an arrow-key
-   move. Hover/press motion on a selected row still animates normally. */
+   move. */
 .bz-item[data-selected] {
   background: var(--bz-rim-soft);
   transition:
-    background 0s,
-    transform var(--bz-fast) var(--bz-spring),
-    box-shadow var(--bz-fast) var(--bz-spring);
+    background-color 0s,
+    box-shadow var(--bz-dur-fast) var(--bz-ease-out);
 }
 
 /* The selection marker is a rim-coloured bar on the screen-edge side, so it
@@ -227,7 +218,7 @@
   flex: 0 0 auto;
   gap: 2px;
   opacity: 0;
-  transition: opacity var(--bz-fast) var(--bz-spring);
+  transition: opacity var(--bz-dur-fast) var(--bz-ease-out);
 }
 
 .bz-item:hover .bz-item-actions,
@@ -247,13 +238,21 @@
   color: var(--bz-ink-3);
   cursor: default;
   transition:
-    background var(--bz-fast) var(--bz-spring),
-    color var(--bz-fast) var(--bz-spring);
+    background-color var(--bz-dur-fast) var(--bz-ease-out),
+    color var(--bz-dur-fast) var(--bz-ease-out),
+    scale var(--bz-dur-base) var(--bz-ease-out);
 }
 
 .bz-item-action:hover {
   color: var(--bz-ink);
   background: var(--bz-panel);
+}
+
+/* A 20px icon target presses like a chip (0.94): at this size the button
+   ratio (0.97) moves less than a pixel and is not felt. */
+.bz-item-action:active {
+  scale: 0.94;
+  transition-duration: var(--bz-dur-fast);
 }
 
 /* A pinned item shows its pin even when the row is cold — pinning is a state
@@ -265,7 +264,6 @@
 
 .bz-item-actions:has(.bz-item-action[data-always]) {
   opacity: 1;
-  transform: scale(1);
 }
 
 .bz-item-actions:has(.bz-item-action[data-always]) .bz-item-action:not([data-always]) {
@@ -297,15 +295,10 @@
   object-fit: cover;
   border-radius: var(--bz-radius-sm);
   display: block;
-  transition: transform var(--bz-base) var(--bz-spring);
 }
 
-/* A very slight zoom reads as "this thumbnail is alive" without turning the
-   ledger into a gallery. The mark clips it so the enlarged image never
-   bleeds past its own footprint. */
-.bz-item:hover .bz-thumb-img {
-  transform: scale(1.04);
-}
+/* No hover zoom on the thumbnail any more: it was the one thing in a row that
+   still moved under a passing pointer (see the frequency gate above). */
 
 /* ── Stack fan ───────────────────────────────────────────────────────────── */
 
@@ -336,7 +329,7 @@
     translate(calc(var(--bz-fan-i) * 2.5px), calc(var(--bz-fan-i) * -2.5px))
     rotate(calc(var(--bz-fan-i) * 6deg))
     scale(calc(1 - var(--bz-fan-i) * 0.06));
-  transition: transform var(--bz-close-ms) var(--bz-spring);
+  transition: transform var(--bz-dur-base) var(--bz-ease-out);
 }
 
 .bz-item:hover .bz-stack-fan-card {
@@ -395,30 +388,18 @@
 
 /* ── Reduced motion ──────────────────────────────────────────────────────── */
 
-/* Every transform added above is purely decorative — the underlying opacity
-   and background/box-shadow state changes stay, they just stop moving. Both
-   the OS-level media query and the in-app toggle are covered since the app
-   sets the latter as an attribute rather than relying on the former alone. */
+/* The tokens zero every duration; what remains here are the movements a zero
+   duration would still show as a jump — the fan spread, the press scale and
+   the drop stick. Colour changes stay. Both the OS media query and the in-app
+   toggle are covered, since the app sets the latter as an attribute. */
 
 @media (prefers-reduced-motion: reduce) {
-  .bz-item:hover,
-  .bz-item:active {
-    transform: none;
+  .bz-item[data-stick] {
+    animation: none;
   }
 
-  .bz-item:hover .bz-item-mark {
-    transform: none;
-  }
-
-  .bz-item-actions,
-  .bz-item:hover .bz-item-actions,
-  .bz-item:focus-within .bz-item-actions,
-  .bz-item-actions:has(.bz-item-action[data-always]) {
-    transform: none;
-  }
-
-  .bz-item:hover .bz-thumb-img {
-    transform: none;
+  .bz-item-action:active {
+    scale: none;
   }
 
   .bz-item:hover .bz-stack-fan-card {
@@ -429,24 +410,12 @@
   }
 }
 
-:root[data-reduce-motion='true'] .bz-item:hover,
-:root[data-reduce-motion='true'] .bz-item:active {
-  transform: none;
+:root[data-reduce-motion='true'] .bz-item[data-stick] {
+  animation: none;
 }
 
-:root[data-reduce-motion='true'] .bz-item:hover .bz-item-mark {
-  transform: none;
-}
-
-:root[data-reduce-motion='true'] .bz-item-actions,
-:root[data-reduce-motion='true'] .bz-item:hover .bz-item-actions,
-:root[data-reduce-motion='true'] .bz-item:focus-within .bz-item-actions,
-:root[data-reduce-motion='true'] .bz-item-actions:has(.bz-item-action[data-always]) {
-  transform: none;
-}
-
-:root[data-reduce-motion='true'] .bz-item:hover .bz-thumb-img {
-  transform: none;
+:root[data-reduce-motion='true'] .bz-item-action:active {
+  scale: none;
 }
 
 :root[data-reduce-motion='true'] .bz-item:hover .bz-stack-fan-card {

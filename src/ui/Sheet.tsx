@@ -17,6 +17,7 @@
 import { useCallback, useEffect, useId, useRef, type ReactNode } from 'react'
 import type { PanelSide } from '../../shared/types/settings'
 import { Button } from './Button'
+import { usePresence } from './usePresence'
 import './styles/sheet.css'
 
 export interface SheetProps {
@@ -40,6 +41,7 @@ export function Sheet({ open, onClose, side, title, footer, closeLabel, children
   const ref = useRef<HTMLDivElement>(null)
   const restoreTo = useRef<HTMLElement | null>(null)
   const titleId = useId()
+  const { mounted, leaving } = usePresence(open, '--bz-dur-fast')
 
   useEffect(() => {
     if (!open) return
@@ -83,14 +85,21 @@ export function Sheet({ open, onClose, side, title, footer, closeLabel, children
     [onClose]
   )
 
-  if (!open) return null
+  if (!mounted) return null
 
   return (
+    // While leaving it is still painted — sliding back out the way it came —
+    // but already inert, aria-hidden and out of the pointer's way, so the list
+    // underneath is usable on the very next frame. Callers keep its content
+    // (see `useLatest`) for those few frames.
     <div
       className="bz-sheet"
       data-side={side}
+      data-leaving={leaving || undefined}
       role="dialog"
-      aria-modal="true"
+      aria-modal={leaving ? undefined : true}
+      aria-hidden={leaving || undefined}
+      inert={leaving || undefined}
       aria-labelledby={titleId}
       tabIndex={-1}
       ref={ref}

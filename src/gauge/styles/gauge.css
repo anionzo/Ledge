@@ -12,11 +12,11 @@
 }
 
 /* The refresh action turns while a cycle is running. It is the only moving
-   part in the panel, so it is also the only progress indicator needed — and
-   tokens.css zeroes the duration under reduced motion, which stops the spin
-   without needing a second rule here. */
+   part in the panel, so it is also the only progress indicator needed. The
+   loop exists only while `data-spinning` is set, and both reduced-motion
+   signals remove it below. */
 .bz-panel-header .bz-btn[data-spinning] .bz-icon {
-  animation: bz-spin 900ms linear infinite;
+  animation: bz-spin var(--bz-dur-spin) var(--bz-ease-linear) infinite;
 }
 
 @keyframes bz-spin {

@@ -13,6 +13,7 @@
  */
 import type { PanelSide } from '../../shared/types/settings'
 import { Icon } from './Icon'
+import { usePresenceList } from './usePresence'
 import './styles/toast.css'
 
 export interface ToastItem {
@@ -25,11 +26,22 @@ export interface ToastProps {
   toast: ToastItem
   onDismiss: (id: string) => void
   dismissLabel: string
+  /**
+   * Already dismissed, still on screen only to play its exit. It stops taking
+   * the pointer and leaves the accessibility tree on this frame.
+   */
+  leaving?: boolean
 }
 
-export function Toast({ toast, onDismiss, dismissLabel }: ToastProps) {
+export function Toast({ toast, onDismiss, dismissLabel, leaving }: ToastProps) {
   return (
-    <div className="bz-toast bz-row" data-tone={toast.tone}>
+    <div
+      className="bz-toast bz-row"
+      data-tone={toast.tone}
+      data-leaving={leaving || undefined}
+      aria-hidden={leaving || undefined}
+      inert={leaving || undefined}
+    >
       <Icon name={toast.tone === 'error' ? 'alert' : 'info'} size={12} />
       <span className="bz-toast-message bz-row-fill">{toast.message}</span>
       <button
@@ -53,6 +65,8 @@ export interface ToastStackProps {
 }
 
 export function ToastStack({ toasts, onDismiss, dismissLabel, side }: ToastStackProps) {
+  // A dismissed toast lingers for the exit token, leaving the way it came in.
+  const entries = usePresenceList(toasts)
   return (
     /*
       `polite` and `atomic=false`: a copy confirmation must not interrupt what
@@ -68,8 +82,14 @@ export function ToastStack({ toasts, onDismiss, dismissLabel, side }: ToastStack
       aria-live="polite"
       aria-atomic="false"
     >
-      {toasts.map((toast) => (
-        <Toast key={toast.id} toast={toast} onDismiss={onDismiss} dismissLabel={dismissLabel} />
+      {entries.map(({ item, leaving }) => (
+        <Toast
+          key={item.id}
+          toast={item}
+          onDismiss={onDismiss}
+          dismissLabel={dismissLabel}
+          leaving={leaving}
+        />
       ))}
     </div>
   )

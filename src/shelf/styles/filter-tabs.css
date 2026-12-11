@@ -19,6 +19,8 @@
  * language — including the ones with longer words than Vietnamese.
  */
 .bz-filters {
+  /* The positioning context for the sliding pill (motion.css). */
+  position: relative;
   gap: var(--bz-space-1);
   padding: var(--bz-space-2) var(--bz-space-3);
   flex-wrap: wrap;
@@ -50,25 +52,22 @@
   font: inherit;
   padding: 0;
   cursor: default;
+  /* Above the sliding pill, which is painted underneath the checked one. */
+  position: relative;
+  z-index: 1;
   transition:
-    color var(--bz-close-ms) var(--bz-spring),
-    background var(--bz-close-ms) var(--bz-spring),
-    border-color var(--bz-close-ms) var(--bz-spring),
-    transform var(--bz-base) var(--bz-spring-overshoot);
+    color var(--bz-dur-fast) var(--bz-ease-out),
+    background-color var(--bz-dur-fast) var(--bz-ease-out),
+    border-color var(--bz-dur-fast) var(--bz-ease-out),
+    scale var(--bz-dur-base) var(--bz-ease-out);
 }
 
-/* A filter is pressed far more often than anything else on this strip, so it
-   is worth a gesture: it dips under the finger and springs past its resting
-   size on the way back. The scale is deliberately small — 0.9/1.06 on a 30px
-   target is felt more than seen, which is the right ratio for something the
-   user hits dozens of times an hour. */
+/* A chip press (Playbook 6.4.1): 0.94 down on the fast clock, back on the
+   base clock, flat. The old 1.06 resting swell on the active pill is gone —
+   the pill gliding into place is the selection feedback now. */
 .bz-filter:active {
-  transform: scale(0.9);
-  transition: transform var(--bz-fast) var(--bz-spring);
-}
-
-.bz-filter[data-active] {
-  transform: scale(1.06);
+  scale: 0.94;
+  transition-duration: var(--bz-dur-fast);
 }
 
 .bz-filter:hover {
@@ -76,10 +75,28 @@
   background: var(--bz-panel-2);
 }
 
-.bz-filter[data-active] {
+/* The checked filter paints no fill of its own: the shared pill underneath
+   is the fill, and it travels. Only the glyph and the edge change here. */
+.bz-filter[data-active],
+.bz-filter[data-active]:hover {
   color: var(--bz-panel);
+  background: transparent;
+  border-color: transparent;
+}
+
+/* The pill: the rim accent, the one coloured mark on this strip. */
+.bz-filter-pill {
+  border-radius: 999px;
   background: var(--bz-rim);
-  border-color: var(--bz-rim);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bz-filter:active {
+    scale: none;
+  }
+}
+:root[data-reduce-motion='true'] .bz-filter:active {
+  scale: none;
 }
 
 .bz-filter:focus-visible {
