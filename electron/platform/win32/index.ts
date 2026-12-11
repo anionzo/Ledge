@@ -20,6 +20,7 @@ import { getAutostart, setAutostart } from './autostart'
 import { readSecret } from './secrets'
 import { runCommand, which } from './shell'
 import { paths } from './paths'
+import { readFileDropListNative } from './hdrop'
 
 export function createWin32Adapter(): PlatformAdapter {
   // Bind up front so the capability flags describe this machine, not the OS
@@ -66,6 +67,8 @@ export function createWin32Adapter(): PlatformAdapter {
     setAutostart,
 
     readSecret,
+    // In-process CF_HDROP read; null here means the PowerShell fallback runs.
+    readFileDropList: readFileDropListNative,
     runCommand,
     which,
 

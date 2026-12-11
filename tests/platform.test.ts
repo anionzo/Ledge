@@ -105,6 +105,7 @@ const REQUIRED_METHODS = [
   'getAutostart',
   'setAutostart',
   'readSecret',
+  'readFileDropList',
   'runCommand',
   'which'
 ] as const

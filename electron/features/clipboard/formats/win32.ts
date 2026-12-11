@@ -108,10 +108,25 @@ export function preferTabularOverImage(formats: readonly string[], html: string 
 }
 
 /**
- * Full multi-file list via `Clipboard.GetFileDropList()` — the only reliable way
- * to retrieve ALL selected files from a multi-file Explorer copy.
+ * Full multi-file list. CF_HDROP is read in-process via koffi first (see
+ * `electron/platform/win32/hdrop` — injected through `setNativeFileDropReader`,
+ * so this module stays free of native bindings); PowerShell GetFileDropList()
+ * remains the fallback when the native read cannot answer. Both return ALL
+ * selected files from a multi-file Explorer copy.
  */
-export async function readFilesRich(): Promise<string[]> {
+export async function readFilesRich(nativeRead?: (() => Promise<string[] | null>) | null): Promise<string[]> {
+  if (nativeRead) {
+    try {
+      const native = await nativeRead()
+      if (native) {
+        const paths = filterValid(native)
+        if (paths.length > 0) return paths
+      }
+    } catch {
+      // The contract is "never throws", but a broken reader must not take the
+      // fallback down with it either.
+    }
+  }
   try {
     const { stdout } = await execFileAsync(
       'powershell.exe',

@@ -38,12 +38,30 @@ export type GetClassNameAFn = (
   nMaxCount: number
 ) => number
 
+/** Win32 clipboard API for reading CF_HDROP in-process (see ./hdrop). */
+export type OpenClipboardFn = (hWndNewOwner: number | bigint) => boolean
+export type CloseClipboardFn = () => boolean
+export type IsClipboardFormatAvailableFn = (format: number) => boolean
+export type GetClipboardDataFn = (format: number) => unknown
+export type DragQueryFileWFn = (
+  hDrop: unknown,
+  iFile: number,
+  lpszFile: Buffer | null,
+  cch: number
+) => number
+
 export interface Win32Natives {
   getWindowLongPtr: GetWindowLongPtrFn | null
   setWindowLongPtr: SetWindowLongPtrFn | null
   shQueryUserNotificationState: ShQueryUserNotificationStateFn | null
   getForegroundWindow: GetForegroundWindowFn | null
   getClassNameA: GetClassNameAFn | null
+  /** CF_HDROP readers — null when the binding failed; PowerShell stays the fallback. */
+  openClipboard: OpenClipboardFn | null
+  closeClipboard: CloseClipboardFn | null
+  isClipboardFormatAvailable: IsClipboardFormatAvailableFn | null
+  getClipboardData: GetClipboardDataFn | null
+  dragQueryFileW: DragQueryFileWFn | null
 }
 
 const EMPTY: Win32Natives = {
@@ -51,7 +69,12 @@ const EMPTY: Win32Natives = {
   setWindowLongPtr: null,
   shQueryUserNotificationState: null,
   getForegroundWindow: null,
-  getClassNameA: null
+  getClassNameA: null,
+  openClipboard: null,
+  closeClipboard: null,
+  isClipboardFormatAvailable: null,
+  getClipboardData: null,
+  dragQueryFileW: null
 }
 
 let cached: Win32Natives | null = null
@@ -105,6 +128,18 @@ export function loadWin32Natives(): Win32Natives {
     natives.getClassNameA = user32.func(
       'int GetClassNameA(uintptr_t hWnd, _Out_ char *lpClassName, int nMaxCount)'
     ) as GetClassNameAFn
+    // CF_HDROP readers (see ./hdrop). Independent of the bindings above: a
+    // machine where these fail keeps the other Win32 niceties.
+    try {
+      natives.openClipboard = user32.func('bool OpenClipboard(uintptr_t hWndNewOwner)') as OpenClipboardFn
+      natives.closeClipboard = user32.func('bool CloseClipboard()') as CloseClipboardFn
+      natives.isClipboardFormatAvailable = user32.func(
+        'bool IsClipboardFormatAvailable(uint32 format)'
+      ) as IsClipboardFormatAvailableFn
+      natives.getClipboardData = user32.func('void *GetClipboardData(uint32 format)') as GetClipboardDataFn
+    } catch (err) {
+      console.error('[platform/win32] clipboard bindings failed; file lists use PowerShell:', err)
+    }
   } catch (err) {
     console.error('[platform/win32] user32.dll bindings failed:', err)
   }
@@ -114,6 +149,13 @@ export function loadWin32Natives(): Win32Natives {
     natives.shQueryUserNotificationState = shell32.func(
       'int SHQueryUserNotificationState(_Out_ int *pquns)'
     ) as ShQueryUserNotificationStateFn
+    try {
+      natives.dragQueryFileW = shell32.func(
+        'uint32 DragQueryFileW(void *hDrop, uint32 iFile, _Out_ uint16_t *lpszFile, uint32 cch)'
+      ) as DragQueryFileWFn
+    } catch (err) {
+      console.error('[platform/win32] DragQueryFileW binding failed; file lists use PowerShell:', err)
+    }
   } catch (err) {
     console.error('[platform/win32] shell32.dll bindings failed:', err)
   }

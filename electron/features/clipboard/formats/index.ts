@@ -28,6 +28,17 @@ import * as linux from './linux'
 /** The file-path reader for the host OS. Selection is by design allowed here. */
 const reader = process.platform === 'win32' ? win32 : process.platform === 'darwin' ? darwin : linux
 
+/**
+ * The in-process CF_HDROP reader, injected by the clipboard engine from the
+ * platform adapter (`platform.readFileDropList`). Null when unset; on
+ * macOS/Linux the adapter reports unavailable, so the PowerShell fallback is
+ * never reached (its reader module has no `readFilesRich` at all).
+ */
+let nativeFileDropReader: (() => Promise<string[] | null>) | null = null
+export function setNativeFileDropReader(fn: (() => Promise<string[] | null>) | null): void {
+  nativeFileDropReader = fn
+}
+
 export type { ClipSnapshot } from './clip'
 
 /* ---------------------------------------------------------------- */
@@ -339,10 +350,10 @@ export function signatureForSnapshot(snap: ClipSnapshot, seq: number, files: str
 
 async function readFiles(snap: ClipSnapshot): Promise<string[]> {
   let files = reader.parseFiles(snap.raw, snap.text)
-  // Windows: the synchronous CF_HDROP is gone, so fall back to a PowerShell
-  // GetFileDropList() when the types hint a file copy and no image is present.
+  // Windows: read CF_HDROP in-process first (fast, Unicode-safe); fall back
+  // to a PowerShell GetFileDropList() when the native read cannot answer.
   if (!files.length && 'readFilesRich' in reader && reader.hasFileHint(snap.types) && !snap.image) {
-    files = await reader.readFilesRich()
+    files = await reader.readFilesRich(nativeFileDropReader)
   }
   return files
 }

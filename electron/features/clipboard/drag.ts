@@ -26,6 +26,7 @@ import { formatScreenshotName } from './formats'
 import { getFileKind, type FileKind } from './fileType'
 import { buildFileDragSvg } from './fileSvg'
 import { recordStagedFiles } from './stagedTemp'
+import { uiMotionLeftMs } from './uiMotion'
 
 interface Staged {
   /** Primary file handed to the OS. */
@@ -346,8 +347,8 @@ export function startDrag(store: ItemStore, sender: WebContents, req: DragReques
   withZBandDemotion(sender, () => sender.startDrag(item))
 }
 
-/** Warm the temp file + icon while the pointer hovers, so drag start is 0ms. */
-export function prestageDrag(store: ItemStore, req: DragRequest): void {
+/** Warm the temp file + icon while the pointer rests, so drag start is ~0ms. */
+const PRESTAGE = createPrestageScheduler((store, req) => {
   try {
     const resolved = resolveDragData(store, req)
     if (!resolved) return
@@ -355,6 +356,59 @@ export function prestageDrag(store: ItemStore, req: DragRequest): void {
     dragIcon(resolved.data)
   } catch {
     /* prestaging is best-effort */
+  }
+})
+
+/** Remember this card as the prestage candidate; it runs when the pointer rests. */
+export function prestageDrag(store: ItemStore, req: DragRequest): void {
+  PRESTAGE.request(store, req)
+}
+
+/**
+ * The prestage scheduler: hover sends a request for every card the pointer
+ * crosses — also while the list scrolls under a still pointer — and preparing
+ * one (temp-file copy, ghost render) blocks the main thread for the window's
+ * compositor frames. Only the card the pointer settles on is prepared, after
+ * it has rested for `restMs`; and never while the panel's open/close motion is
+ * still running (the hold is re-checked and re-deferred, not dropped). A drag
+ * that starts sooner prepares itself in `startDrag`. Pure and timer-driven, so
+ * it is tested with a spy and fake timers.
+ */
+export function createPrestageScheduler(
+  run: (store: ItemStore, req: DragRequest) => void,
+  opts: { restMs?: number; motionLeftMs?: () => number } = {}
+): { request: (store: ItemStore, req: DragRequest) => void; dispose: () => void } {
+  const restMs = opts.restMs ?? 150
+  const motionLeftMs = opts.motionLeftMs ?? uiMotionLeftMs
+  let timer: ReturnType<typeof setTimeout> | null = null
+  let pending: { store: ItemStore; req: DragRequest } | null = null
+
+  const schedule = (delayMs: number): void => {
+    if (timer !== null) clearTimeout(timer)
+    timer = setTimeout(step, delayMs)
+    ;(timer as unknown as { unref?: () => void }).unref?.()
+  }
+  const step = (): void => {
+    timer = null
+    const motion = motionLeftMs()
+    if (motion > 0) {
+      schedule(motion)
+      return
+    }
+    const next = pending
+    pending = null
+    if (next) run(next.store, next.req)
+  }
+  return {
+    request(store, req) {
+      pending = { store, req }
+      schedule(restMs)
+    },
+    dispose() {
+      if (timer !== null) clearTimeout(timer)
+      timer = null
+      pending = null
+    }
   }
 }
 
@@ -364,6 +418,23 @@ export function prestageDrag(store: ItemStore, req: DragRequest): void {
 
 const iconCache = new Map<string, Electron.NativeImage>()
 const ICON_CACHE_MAX = 64
+
+/**
+ * Ghost-icon LRU. Deterministic input → deterministic image, so a cached
+ * result is always reusable; this used to be consulted only for file-kind
+ * ghosts, and text/link ghosts re-rendered on every hover and drag.
+ */
+export function cachedIconWith<T>(cache: Map<string, T>, key: string, max: number, render: () => T): T {
+  const hit = cache.get(key)
+  if (hit !== undefined) return hit
+  const value = render()
+  cache.set(key, value)
+  if (cache.size > max) {
+    const first = cache.keys().next().value
+    if (first) cache.delete(first)
+  }
+  return value
+}
 
 /** 1x1 transparent PNG. Non-empty, so macOS (which requires a non-empty icon) is happy. */
 const TRANSPARENT_PNG = Buffer.from(
@@ -381,7 +452,7 @@ function renderSvg(svg: string, scale = 2): Electron.NativeImage | null {
   const Resvg = loadResvg()
   if (!Resvg) return null
   try {
-    const png = new Resvg(svg, { fitTo: { mode: 'zoom', value: scale } }).render().asPng()
+    const png = new Resvg(svg, { fitTo: { mode: 'zoom', value: scale }, font: ghostFontOptions() }).render().asPng()
     const img = nativeImage.createFromBuffer(png, { scaleFactor: scale })
     return img.isEmpty() ? null : img
   } catch {
@@ -404,26 +475,19 @@ function fileKindOf(path: string, isDirectory: boolean): FileKind {
 }
 
 function dragIcon(data: ItemData): Electron.NativeImage {
-  const cacheable = data.kind !== 'text' && data.kind !== 'link'
   if (data.kind === 'text' || data.kind === 'link') {
-    const icon = renderSvg(buildTextDragSvg(data.kind === 'link' ? data.url : data.preview))
-    return icon ?? fallbackIcon()
+    // The quote-card ghost is deterministic per content: rasterize once and
+    // reuse. The input to buildTextDragSvg is what identifies it.
+    const key = data.kind === 'link' ? `link|${data.url}` : `text|${data.preview}`
+    return cachedIconWith(iconCache, key, ICON_CACHE_MAX, () => {
+      return renderSvg(buildTextDragSvg(data.kind === 'link' ? data.url : data.preview)) ?? fallbackIcon()
+    })
   }
   const { kinds, count } = memberKinds(data)
   const key = `stack|${kinds.join('-')}|${count}`
-  if (cacheable) {
-    const hit = iconCache.get(key)
-    if (hit && !hit.isEmpty()) return hit
-  }
-  const icon = renderSvg(buildFileDragSvg(kinds, count)) ?? fallbackIcon()
-  if (cacheable && !icon.isEmpty()) {
-    iconCache.set(key, icon)
-    if (iconCache.size > ICON_CACHE_MAX) {
-      const first = iconCache.keys().next().value
-      if (first) iconCache.delete(first)
-    }
-  }
-  return icon
+  return cachedIconWith(iconCache, key, ICON_CACHE_MAX, () => {
+    return renderSvg(buildFileDragSvg(kinds, count)) ?? fallbackIcon()
+  })
 }
 
 function escapeXml(unsafe: string): string {
@@ -463,15 +527,91 @@ function buildTextDragSvg(text: string): string {
 
 /** Pre-warm common drag icons in the background so the first drag is instant. */
 export function prewarmDragIcons(): void {
-  const timer = setTimeout(() => {
+  const kinds: FileKind[] = ['pdf', 'word', 'excel', 'text', 'code', 'image', 'file']
+  let i = 0
+  // One kind per macrotask: each render still runs on the main thread, and a
+  // burst of them at once was its own stall.
+  const step = (): void => {
+    if (i >= kinds.length) return
+    const kind = kinds[i++]
     try {
-      for (const k of ['pdf', 'word', 'excel', 'text', 'code', 'image', 'file'] as FileKind[]) {
-        const icon = renderSvg(buildFileDragSvg([k], 1))
-        if (icon) iconCache.set(`stack|${k}|1`, icon)
+      // Only fills a MISSING kind: the LRU may already hold it from a drag.
+      if (!iconCache.has(`stack|${kind}|1`)) {
+        const icon = renderSvg(buildFileDragSvg([kind], 1))
+        if (icon) iconCache.set(`stack|${kind}|1`, icon)
       }
     } catch {
       /* ignore */
     }
-  }, 400)
+    const t = setTimeout(step, 0)
+    ;(t as unknown as { unref?: () => void }).unref?.()
+  }
+  const timer = setTimeout(step, 400)
   ;(timer as unknown as { unref?: () => void }).unref?.()
+}
+
+/* ------------------------------------------------------------------ */
+/* Ghost fonts                                                        */
+/* ------------------------------------------------------------------ */
+//
+// Resvg loads EVERY installed system font unless told otherwise (~150 ms per
+// render on Windows — the ghost freeze upstream measured). The ghost's only
+// text is a card's kind initials and the stack count badge, so loading one
+// sans family's files is enough; every ghost SVG's font stack ends in the
+// generic `sans-serif`, which the options below pin to that family. When no
+// known family file exists on this machine the old full system-font scan runs
+// instead — slow but correct.
+//
+// The only per-OS knowledge here is which font FILES hold a sans family; no
+// window or platform behaviour hangs off it.
+
+interface GhostFonts {
+  loadSystemFonts: boolean
+  fontFiles?: string[]
+  defaultFontFamily?: string
+  sansSerifFamily?: string
+}
+
+/** Candidate sans families per OS, in preference order: [family, files…]. */
+function ghostFontCandidates(): { family: string; files: string[] }[] {
+  const winDir = process.env.WINDIR || 'C:\\Windows'
+  switch (process.platform) {
+    case 'win32':
+      return [{ family: 'Segoe UI', files: [join(winDir, 'Fonts', 'segoeui.ttf'), join(winDir, 'Fonts', 'segoeuib.ttf')] }]
+    case 'darwin':
+      return [
+        { family: 'Helvetica', files: ['/System/Library/Fonts/Helvetica.ttc'] },
+        { family: 'Helvetica Neue', files: ['/System/Library/Fonts/HelveticaNeue.ttc'] }
+      ]
+    default:
+      return [
+        { family: 'DejaVu Sans', files: ['/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf', '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf'] },
+        { family: 'DejaVu Sans', files: ['/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf', '/usr/share/fonts/dejavu-sans-fonts/DejaVuSans-Bold.ttf'] },
+        { family: 'DejaVu Sans', files: ['/usr/share/fonts/TTF/DejaVuSans.ttf', '/usr/share/fonts/TTF/DejaVuSans-Bold.ttf'] }
+      ]
+  }
+}
+
+let ghostFontsMemo: GhostFonts | undefined // undefined = not yet tried
+export function ghostFontOptions(): GhostFonts {
+  if (ghostFontsMemo !== undefined) return ghostFontsMemo
+  for (const candidate of ghostFontCandidates()) {
+    if (candidate.files.every((f) => existsSync(f))) {
+      ghostFontsMemo = {
+        loadSystemFonts: false,
+        fontFiles: candidate.files,
+        defaultFontFamily: candidate.family,
+        sansSerifFamily: candidate.family
+      }
+      return ghostFontsMemo
+    }
+  }
+  // Family not found on this machine: correct but slow (the old behaviour).
+  ghostFontsMemo = { loadSystemFonts: true }
+  return ghostFontsMemo
+}
+
+/** Test hook. */
+export function resetGhostFontsForTests(): void {
+  ghostFontsMemo = undefined
 }

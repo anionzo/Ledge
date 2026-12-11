@@ -16,7 +16,7 @@
  * matching Edge-Drop's rule — never hold text or links.
  */
 import { existsSync, readFileSync, writeFileSync, rmSync, readdirSync, closeSync, fsyncSync, mkdirSync, openSync, renameSync, unlinkSync, writeSync } from 'node:fs'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { nativeImage, safeStorage } from 'electron'
 import {
   PREVIEW_LIMIT,
@@ -37,8 +37,50 @@ import { contentSignature } from './signature'
 /** Hard cap on stored text so a pathological megabyte paste can't bloat a payload. */
 const MAX_TEXT_BYTES = 500_000
 
+/**
+ * Transient read failures are worth waiting out: an antivirus or a backup tool
+ * can hold `history.json` for a moment without meaning it is gone. Three
+ * attempts, 100 ms apart, then the failure is real and `load()` must react.
+ */
+const READ_RETRY_MAX = 2
+const READ_RETRY_BACKOFF_MS = 100
+
 interface Index {
   items: ClipboardItem[]
+}
+
+/** A decoded history file: its items, and whether the file was an encrypted envelope. */
+interface DecodedIndex {
+  index: Index | null
+  encrypted: boolean
+}
+
+/**
+ * Read a file, retrying briefly while another process (antivirus, backup) holds
+ * it. EBUSY/EPERM/EACCES are transient possession errors, not corruption — a
+ * plain retry usually wins. Any other error, or a held file that stays held,
+ * propagates to `load()`, which must then protect the file rather than read it.
+ */
+function readFileRetrying(file: string): Buffer {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return readFileSync(file)
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code
+      if (attempt >= READ_RETRY_MAX || (code !== 'EBUSY' && code !== 'EPERM' && code !== 'EACCES')) throw err
+      sleepSync(READ_RETRY_BACKOFF_MS)
+    }
+  }
+}
+
+/** Block the (main-process, startup-time) caller for a few ms. */
+function sleepSync(ms: number): void {
+  try {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
+  } catch {
+    // A runtime that forbids blocking waits: retry immediately. The retry
+    // budget still bounds the loop, so this degrades to the old single read.
+  }
 }
 
 /**
@@ -56,6 +98,17 @@ export class ItemStore {
   private sigToId = new Map<string, string>()
   private persistTimer: ReturnType<typeof setTimeout> | null = null
 
+  /**
+   * The saved history could not be read this session and could not be set
+   * aside either (the file is held by another process, or the verified copy
+   * failed). It is never written over: nothing persists until a later launch
+   * reads it again, so a passing failure costs this session's new copies,
+   * never the history.
+   */
+  private indexUnreadable = false
+  /** The saved history is an encrypted envelope: never downgraded to plain while the key store is unavailable. */
+  private indexEncrypted = false
+
   constructor(
     private readonly getSettings: () => Settings,
     private readonly onRemoved?: ItemsRemovedListener
@@ -67,70 +120,91 @@ export class ItemStore {
   load(): void {
     this.items = []
     this.sigToId.clear()
+    this.indexUnreadable = false
+    this.indexEncrypted = false
+    const file = PATHS.indexFile()
     try {
-      const file = PATHS.indexFile()
-      if (!existsSync(file)) return
-
-      const raw = readFileSync(file, 'utf8').trim()
-      let parsed: unknown = null
-      try {
-        parsed = JSON.parse(raw)
-      } catch {
-        // Not JSON at all (or an old raw DPAPI blob from Edge-Drop): keep a copy
-        // and start fresh rather than crash.
-        this.backupUnreadable(file)
-        return
-      }
-
-      const index = this.decodeIndex(parsed)
-      if (!index) {
-        this.backupUnreadable(file)
-        return
-      }
-      this.items = index.items.filter((it) => it && it.data && typeof it.id === 'string')
-      // Any text item missing an on-disk payload but longer than the preview is
-      // migrated to disk so memory stays flat regardless of how it was written.
-      for (const it of this.items) {
-        if (it.data.kind === 'text' && it.data.truncated && !existsSync(this.textPayloadPath(it.id))) {
-          // Full text is unrecoverable (never spilled); mark as not-truncated so
-          // getFullText returns the preview rather than an empty read.
-          it.data.truncated = false
-        }
-      }
-      this.rebuildIndex()
+      if (existsSync(file)) this.loadIndex(file)
     } catch (err) {
-      console.error('[ItemStore] failed to load history, starting empty', err)
+      // It could not even be read (held by another process, no access) after
+      // the retries: leave the file exactly as it is and refuse to save over it
+      // this session. A passing failure must cost this session's new copies,
+      // never the history.
+      console.error('[ItemStore] failed to load history; blocking persist to protect it', err)
       this.items = []
       this.sigToId.clear()
+      this.indexUnreadable = existsSync(file)
     }
+    // A history set aside by an earlier launch comes back as soon as it can be read.
+    if (!this.indexUnreadable) this.mergeSetAside(file)
+  }
+
+  /** Read and decode one history file. Throws only when the file cannot be read. */
+  private loadIndex(file: string): void {
+    const raw = readFileRetrying(file)
+    // Nothing in it to keep (an older build wrote in place, and a crash
+    // mid-save could leave an empty file). A fresh start loses nothing.
+    if (!raw.toString('utf8').trim()) return
+    let parsed: unknown = null
+    try {
+      parsed = JSON.parse(raw.toString('utf8').trim())
+    } catch {
+      // Not JSON at all (or an old raw DPAPI blob from Edge-Drop): set the
+      // original aside byte-for-byte and start fresh rather than crash.
+      this.setAsideUnreadable(file, raw)
+      return
+    }
+
+    const read = this.decodeIndex(parsed)
+    if (!read.index) {
+      // Unreadable for now (wrong key, damaged) — but a byte-verified copy is
+      // set aside, so a later launch that can read it merges it back.
+      this.setAsideUnreadable(file, raw)
+      return
+    }
+    this.indexEncrypted = read.encrypted
+    this.items = read.index.items.filter((it) => it && it.data && typeof it.id === 'string')
+    // Any text item missing an on-disk payload but longer than the preview is
+    // migrated to disk so memory stays flat regardless of how it was written.
+    for (const it of this.items) {
+      if (it.data.kind === 'text' && it.data.truncated && !existsSync(this.textPayloadPath(it.id))) {
+        // Full text is unrecoverable (never spilled); mark as not-truncated so
+        // getFullText returns the preview rather than an empty read.
+        it.data.truncated = false
+      }
+    }
+    this.rebuildIndex()
   }
 
   /**
-   * Decode a parsed history file into an `Index`, or null when it is not one we
-   * understand. Handles both the plaintext envelope and the safeStorage one, and
-   * — per the migration contract — treats an old Edge-Drop DPAPI file that fails
-   * to decode into our shape as "unreadable" instead of throwing.
+   * Decode a raw history file into a `DecodedIndex`. `index` is null when it is
+   * not one we understand; `encrypted` says the file was an encrypted envelope
+   * (even when it could not be decrypted — that is exactly when the file must
+   * not be traded for a plain copy). Handles both the plaintext envelope and
+   * the safeStorage one, and — per the migration contract — treats an old
+   * Edge-Drop DPAPI file that fails to decode into our shape as "unreadable"
+   * instead of throwing.
    */
-  private decodeIndex(parsed: unknown): Index | null {
-    if (!parsed || typeof parsed !== 'object') return null
+  private decodeIndex(parsed: unknown): DecodedIndex {
+    if (!parsed || typeof parsed !== 'object') return { index: null, encrypted: false }
     const obj = parsed as Record<string, unknown>
 
     if (obj['encrypted'] === true && typeof obj['payload'] === 'string') {
       if (!safeStorage.isEncryptionAvailable()) {
         console.warn('[ItemStore] history is encrypted but safeStorage is unavailable; starting empty')
-        return null
+        return { index: null, encrypted: true }
       }
       try {
         const json = safeStorage.decryptString(Buffer.from(obj['payload'], 'base64'))
         const inner: unknown = JSON.parse(json)
-        return this.asIndex(inner)
+        return { index: this.asIndex(inner), encrypted: true }
       } catch (err) {
         // Wrong key (another machine/user) or a foreign DPAPI blob — skip safely.
-        console.warn('[ItemStore] could not decrypt history; starting empty', err)
-        return null
+        console.warn('[ItemStore] could not decrypt history; setting it aside to merge back later', err)
+        return { index: null, encrypted: true }
       }
     }
-    return this.asIndex(obj)
+    return { index: this.asIndex(obj), encrypted: false }
   }
 
   private asIndex(value: unknown): Index | null {
@@ -140,13 +214,101 @@ export class ItemStore {
     return null
   }
 
-  private backupUnreadable(file: string): void {
+  /**
+   * The saved history is there but this launch cannot read it (it will not
+   * decrypt, or it is damaged). A byte-for-byte copy is set aside first and
+   * verified; a later launch that can read it merges it back (`mergeSetAside`),
+   * and only then is the copy removed. Once the verified copy exists the
+   * session may start a new history — the old one is safe on disk. If the copy
+   * cannot be made, `indexUnreadable` blocks every persist so the original
+   * stays exactly as it is.
+   */
+  private setAsideUnreadable(file: string, raw: Buffer): void {
+    const dest = `${file}.unreadable.${Date.now()}.bak`
     try {
-      const dest = `${file}.unreadable.${Date.now()}.bak`
-      if (existsSync(file) && !existsSync(dest)) renameSync(file, dest)
-      console.warn(`[ItemStore] unreadable history preserved at ${dest}`)
+      // An identical copy from a previous failing launch already preserves this
+      // exact file: keep one, not one per launch.
+      if (this.identicalSetAsideExists(file, raw)) {
+        console.warn(`[ItemStore] unreadable history already preserved under ${basename(file)}.unreadable.*.bak`)
+        return
+      }
+      writeFileSync(dest, raw)
+      if (!readFileSync(dest).equals(raw)) throw new Error('the set-aside copy does not match the original')
+      console.warn(`[ItemStore] unreadable history preserved at ${dest}; a later launch will try to merge it back`)
+    } catch (err) {
+      // Do NOT swallow this (the old backupUnreadable did): without a verified
+      // copy, overwriting history would be a real loss, so persist is blocked.
+      console.error('[ItemStore] could not set the unreadable history aside; blocking persist this session', err)
+      this.indexUnreadable = true
+    }
+  }
+
+  /** True when a `.unreadable.*.bak` next to `file` already holds exactly these bytes. */
+  private identicalSetAsideExists(file: string, raw: Buffer): boolean {
+    const dir = PATHS.root()
+    const base = basename(file)
+    let names: string[]
+    try {
+      names = readdirSync(dir).filter((n) => n.startsWith(`${base}.unreadable.`) && n.endsWith('.bak'))
     } catch {
-      /* nothing useful to do */
+      return false
+    }
+    for (const name of names) {
+      try {
+        if (readFileSync(join(dir, name)).equals(raw)) return true
+      } catch {
+        /* unreadable copy: it may still merge back later, keep scanning */
+      }
+    }
+    return false
+  }
+
+  /**
+   * Bring back histories set aside because a launch could not read them, and
+   * `.corrupted` copies from older builds in the same situation: once one
+   * reads, its items that are not already here join the history (newest
+   * first). Multiple set-aside copies from different episodes are UNIONED with
+   * dedup (by id, then by content signature) rather than reduced to the newest
+   * by mtime — picking one winner would discard the older copy's unique items,
+   * and each copy read on its own is trustworthy. A copy is removed only after
+   * the merged history was actually saved; one that still fails to read stays
+   * for a later launch.
+   */
+  private mergeSetAside(file: string): void {
+    const dir = PATHS.root()
+    const base = basename(file)
+    let names: string[]
+    try {
+      names = readdirSync(dir)
+        .filter((n) => (n.startsWith(`${base}.unreadable.`) && n.endsWith('.bak')) || n.startsWith(`${base}.corrupted.`))
+        .sort()
+    } catch {
+      return
+    }
+    for (const name of names) {
+      const copy = join(dir, name)
+      let read: DecodedIndex
+      try {
+        read = this.decodeIndex(JSON.parse(readFileSync(copy, 'utf8').trim()))
+      } catch {
+        continue // still unreadable: kept for a later launch
+      }
+      if (!read.index) continue
+
+      const here = new Set(this.items.map((it) => it.id))
+      const back = read.index.items.filter((it) => it && it.data && typeof it.id === 'string' && !here.has(it.id))
+      const fresh = back.filter((it) => !this.sigToId.has(it.signature))
+      if (fresh.length) {
+        this.items = [...this.items, ...fresh].sort((x, y) => y.updatedAt - x.updatedAt)
+        this.rebuildIndex()
+      }
+      if (!this.persistSync()) break // not saved: keep every copy and try again next launch
+      try {
+        rmSync(copy, { force: true })
+      } catch {
+        continue // saved, but the copy is stubborn: it merges to nothing next launch
+      }
+      console.log(`[ItemStore] merged ${fresh.length} item(s) back from ${name}`)
     }
   }
 
@@ -164,12 +326,20 @@ export class ItemStore {
     }, 150)
   }
 
-  /** Synchronous, atomic disk write (temp file + fsync + rename). */
-  persistSync(): void {
+  /**
+   * Synchronous, atomic disk write (temp file + fsync + rename). Returns true
+   * only when the new contents are actually on disk under the target name —
+   * callers that decide whether a backup copy may be deleted rely on it.
+   */
+  persistSync(): boolean {
     if (this.persistTimer) {
       clearTimeout(this.persistTimer)
       this.persistTimer = null
     }
+    // The saved history could not be read or set aside this session: it is never
+    // written over (see load). This session's in-memory additions are lost at
+    // quit rather than the whole history.
+    if (this.indexUnreadable) return false
     try {
       const index: Index = { items: this.items }
       const plain = JSON.stringify(index)
@@ -177,19 +347,30 @@ export class ItemStore {
       if (this.getSettings().shelf.encryptHistory && safeStorage.isEncryptionAvailable()) {
         const payload = safeStorage.encryptString(plain).toString('base64')
         contents = JSON.stringify({ v: 2, encrypted: true, payload }, null, 2)
+        this.indexEncrypted = true
+      } else if (this.indexEncrypted && !safeStorage.isEncryptionAvailable()) {
+        // The file on disk is an encrypted envelope and the key store is gone:
+        // never trade it for a plain copy. The next save with encryption back
+        // writes it; this session's changes stay in memory. (A user who turned
+        // encryption off with the key store still up is handled by the branch
+        // above: their intent is plain, and it downgrades only a file we could
+        // fully read this session.)
+        console.warn('[ItemStore] safeStorage unavailable; not replacing the encrypted history with a plain copy')
+        return false
       } else {
         // Plaintext on disk: either the user opted out, or the OS has no
         // hardware-backed key store (Linux without a keyring), in which case
         // encrypting would only obfuscate. Documented, deliberate fallback.
         contents = JSON.stringify({ v: 2, ...index }, null, 2)
       }
-      this.writeAtomic(PATHS.indexFile(), contents)
+      return this.writeAtomic(PATHS.indexFile(), contents)
     } catch (err) {
       console.error('[ItemStore] persist failed', err)
+      return false
     }
   }
 
-  private writeAtomic(path: string, contents: string): void {
+  private writeAtomic(path: string, contents: string): boolean {
     const tmp = `${path}.${process.pid}.tmp`
     try {
       mkdirSync(PATHS.root(), { recursive: true })
@@ -201,6 +382,7 @@ export class ItemStore {
         closeSync(fd)
       }
       renameSync(tmp, path)
+      return true
     } catch (err) {
       console.error('[ItemStore] atomic write failed', err)
       try {
@@ -208,6 +390,7 @@ export class ItemStore {
       } catch {
         /* temp file is inert */
       }
+      return false
     }
   }
 

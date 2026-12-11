@@ -17,7 +17,7 @@ import type { ClearQuery } from '../../../shared/ipc'
 import { ClipboardWatcher } from './ClipboardWatcher'
 import { ItemStore } from './ItemStore'
 import { ensureDirs } from './paths'
-import { formatTabularDataForClipboard } from './formats'
+import { formatTabularDataForClipboard, setNativeFileDropReader } from './formats'
 import { writeTextHtml, writeImagePng } from './formats/clip'
 import { startDrag as dragStart, prestageDrag as dragPrestage, prewarmDragIcons } from './drag'
 import { reconcileTempOnStartup, forgetStagedItems, flushStagedTempRegistry } from './stagedTemp'
@@ -62,6 +62,10 @@ export interface ClipboardEngine {
 
 export function createClipboardEngine(deps: ClipboardEngineDeps): ClipboardEngine {
   const { platform, getSettings, onItems } = deps
+
+  // The in-process CF_HDROP reader rides the platform seam: the adapter
+  // reports unavailable off Windows, and `formats/` falls back to PowerShell.
+  setNativeFileDropReader(() => platform.readFileDropList())
 
   // The removal hook reaps staged drag artifacts owned by items leaving history.
   const store = new ItemStore(getSettings, (removed) => forgetStagedItems(removed))

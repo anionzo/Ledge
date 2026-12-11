@@ -73,6 +73,9 @@ export function createDarwinAdapter(): PlatformAdapter {
     setAutostart,
 
     readSecret,
+    // CF_HDROP is a Windows clipboard format: the other platforms report
+    // unavailable and the caller keeps its own path.
+    readFileDropList: async () => null,
     runCommand,
     which,
 
