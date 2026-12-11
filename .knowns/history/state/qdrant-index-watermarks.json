@@ -53,6 +53,42 @@
     "indexedAt": "0001-01-01T00:00:00Z",
     "stale": true
   },
+  "task:TA-KBBZ11": {
+    "entityType": "task",
+    "entityId": "TA-KBBZ11",
+    "canonicalHash": "3b5e4c632d7fc2477cf0897bd163a63817ff375aab6a9c5e4eebfefe20a5b898",
+    "revision": 2,
+    "path": "tasks/TA-KBBZ11.md",
+    "indexedAt": "0001-01-01T00:00:00Z",
+    "stale": true
+  },
+  "task:TA-SHWSXE": {
+    "entityType": "task",
+    "entityId": "TA-SHWSXE",
+    "canonicalHash": "4ee6b45999e64349ddc5257d9c508986faa02d3137b0ff7ab5188ddfae8e0be7",
+    "revision": 10,
+    "path": "tasks/TA-SHWSXE.md",
+    "indexedAt": "0001-01-01T00:00:00Z",
+    "stale": true
+  },
+  "task:TA-T9QBZR": {
+    "entityType": "task",
+    "entityId": "TA-T9QBZR",
+    "canonicalHash": "e5c17b7be51b41a19fd5c18eabb96468d74b27ba65a5253615e6e5a4d9ddf540",
+    "revision": 1,
+    "path": "tasks/TA-T9QBZR.md",
+    "indexedAt": "0001-01-01T00:00:00Z",
+    "stale": true
+  },
+  "task:TA-VW6MY7": {
+    "entityType": "task",
+    "entityId": "TA-VW6MY7",
+    "canonicalHash": "0617781026d757bb9d76279caa2961e13a1209f15d47a588913b9c31b98b3c35",
+    "revision": 2,
+    "path": "tasks/TA-VW6MY7.md",
+    "indexedAt": "0001-01-01T00:00:00Z",
+    "stale": true
+  },
   "task:ayx44m": {
     "entityType": "task",
     "entityId": "ayx44m",
@@ -119,9 +155,9 @@
   "task:lvq9pf": {
     "entityType": "task",
     "entityId": "lvq9pf",
-    "canonicalHash": "1e24d9e6787518daa0c36654a6fe30a386369294273b88a0f17d4782817b9a4c",
-    "revision": 4,
-    "path": "tasks/lvq9pf.md",
+    "canonicalHash": "27fc1faa00056c88aec6855cf49fc70876c1560b7eedb9bd85c38d42a94d07af",
+    "revision": 5,
+    "path": "tasks/task-lvq9pf - UI-polish-wave-Obsidian-Blade-glance-material-Arch.md",
     "indexedAt": "0001-01-01T00:00:00Z",
     "stale": true
   },
