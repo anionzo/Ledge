@@ -23,6 +23,8 @@ import {
   makeReading,
   makeWindow,
   parseJsonSafe,
+  rateLimited,
+  RATE_LIMITED_MESSAGE,
   recordAt,
   toIsoInstant
 } from '../util'
@@ -142,6 +144,11 @@ async function read(ctx: ReadContext): Promise<QuotaReading> {
     }
     if (res.status === 403) {
       return reading(ctx, 'error', 'Usage access denied (HTTP 403) — not a sign-in problem')
+    }
+    // HTTP 429 is a throttle, not an outage: hand the server's Retry-After to
+    // the cache, which owns the cooldown (see `throttle.ts`).
+    if (res.status === 429) {
+      return rateLimited(reading(ctx, 'error', RATE_LIMITED_MESSAGE), res, ctx.now)
     }
     if (res.status !== 200 || !res.json) {
       return reading(ctx, 'error', `Usage endpoint unavailable (HTTP ${res.status})`)

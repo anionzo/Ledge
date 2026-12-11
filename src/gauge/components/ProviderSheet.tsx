@@ -24,6 +24,7 @@ import { t } from '../../i18n'
 import { Button, Chip, Ring, Sheet } from '../../ui'
 import { hasNumber, isBalance, presentState, ringLabel } from '../readings'
 import { BalanceMeter } from './BalanceMeter'
+import { rateLimitText } from './ProviderRow'
 import '../styles/provider-sheet.css'
 
 export interface ProviderSheetProps {
@@ -82,9 +83,12 @@ function SheetBody({
   reading: QuotaReading
   alertThreshold: number
 }) {
+  const now = useCoarseNow()
   const numeric = hasNumber(reading)
   const balance = isBalance(reading)
   const status = reading.state === 'ok' ? null : presentState(reading.state)
+  // Non-null while the provider is throttling us (HTTP 429). See `ProviderRow`.
+  const throttle = rateLimitText(reading, now)
 
   return (
     <div className="bz-detail">
@@ -124,7 +128,15 @@ function SheetBody({
         </div>
       </div>
 
-      {status && (
+      {status && throttle && (
+        // A wait, not a fault. The time is the real end of the cooldown, and the
+        // body says why pressing Refresh will not change it.
+        <div className="bz-detail-status" data-tone="live">
+          <p className="bz-detail-status-title">{throttle}</p>
+          <p className="bz-detail-status-body">{t('gauge.rate_limited.body')}</p>
+        </div>
+      )}
+      {status && !throttle && (
         <div className="bz-detail-status" data-tone={status.muted ? 'muted' : 'live'}>
           <p className="bz-detail-status-title">{status.title}</p>
           <p className="bz-detail-status-body">{status.body}</p>
@@ -141,7 +153,17 @@ function SheetBody({
           the failing refresh's own cause (see `keepLastKnown` in `cache.ts`).
           Same quotation treatment as a failure's message: it is equally the
           provider's own words, not ours. */}
-      {!status && reading.message && <p className="bz-detail-message">{reading.message}</p>}
+      {!status && throttle && (
+        // A retained reading behind a throttle: the number above is stale, and
+        // this says why and until when. Replaces the provider's English message.
+        <>
+          <p className="bz-detail-message">{throttle}</p>
+          <p className="bz-detail-note">{t('gauge.rate_limited.body')}</p>
+        </>
+      )}
+      {!status && !throttle && reading.message && (
+        <p className="bz-detail-message">{reading.message}</p>
+      )}
 
       {reading.stale && (
         <p className="bz-detail-note">

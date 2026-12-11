@@ -118,6 +118,28 @@ export interface QuotaReading {
    * Present in the type from the start so adding it later is additive only.
    */
   cost?: QuotaCost | null
+  /**
+   * Present only while this provider is being throttled (HTTP 429). A throttle
+   * is not an outage: the provider answered, and asked us to wait. Ledge sends
+   * it no request — not even from the manual Refresh button — before
+   * `retryAt`.
+   *
+   * What a throttled provider shows is governed by the Honesty rule: a retained
+   * `ok` reading is still shown, marked `stale` and for at most
+   * `STALE_TTL_MS`; otherwise the reading is an `error` that says it is
+   * rate-limited and when to look again. Never a number we did not read.
+   *
+   * A provider sets `retryAt` to the server's own hint (the `Retry-After`
+   * header) or null when it gave none usable. The cache replaces it with the
+   * instant the cooldown really ends, which is never earlier than the hint, so
+   * what reaches the renderer is the true time to retry.
+   */
+  rateLimit?: QuotaRateLimit
+}
+
+export interface QuotaRateLimit {
+  /** ISO 8601 instant before which no request goes out; null only inside a provider. */
+  retryAt: string | null
 }
 
 /**

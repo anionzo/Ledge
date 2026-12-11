@@ -14,6 +14,7 @@ import type {
   ProviderId
 } from '../../../shared/types/quota'
 import { severityFor } from '../../../shared/types/quota'
+import { parseRetryAfter } from './throttle'
 
 /**
  * Coerce an untrusted value to an integer percentage in 0–100, or null.
@@ -141,6 +142,36 @@ export function makeReading(init: ReadingInit): QuotaReading {
     severity: severityFor(ring, init.alertThreshold),
     observedAt: new Date(init.now).toISOString(),
     stale: false
+  }
+}
+
+/** The provider-side wording; the renderer shows its own localised line. */
+export const RATE_LIMITED_MESSAGE = 'Rate limited (HTTP 429)'
+
+/**
+ * Turn a provider's `error` reading into a rate-limit report.
+ *
+ * Every provider that goes through `httpsRequest` answers a 429 the same way:
+ * `return rateLimited(reading(ctx, 'error', RATE_LIMITED_MESSAGE), res, ctx.now)`.
+ * That keeps the 429 rule in one place — the cache sees `rateLimit` on the
+ * reading and runs the throttle state machine — instead of each provider
+ * inventing its own handling of `Retry-After`.
+ *
+ * The reading stays an `error` with no numbers: a throttled provider has told
+ * us nothing about its quota, and this helper cannot add any. The server's
+ * `Retry-After` is passed on as a hint only when it is usable (positive, in
+ * seconds or an HTTP-date); `0` and garbage become `null`.
+ */
+export function rateLimited(
+  base: QuotaReading,
+  res: { headers?: Record<string, string> },
+  now: number
+): QuotaReading {
+  const hintMs = parseRetryAfter(res.headers?.['retry-after'], now)
+  return {
+    ...base,
+    state: 'error',
+    rateLimit: { retryAt: hintMs === null ? null : new Date(now + hintMs).toISOString() }
   }
 }
 

@@ -28,6 +28,8 @@ import {
   makeWindow,
   moneyString,
   parseJsonSafe,
+  rateLimited,
+  RATE_LIMITED_MESSAGE,
   recordAt,
   toIsoInstant
 } from '../util'
@@ -232,6 +234,12 @@ async function read(ctx: ReadContext): Promise<QuotaReading> {
       // perfectly valid and still get this. Re-authenticating cannot fix a
       // permission gate, so this must not tell the user to sign in again.
       return reading(ctx, 'error', 'Billing access denied for this account (HTTP 403) — not a sign-in problem')
+    }
+
+    // HTTP 429 is a throttle, not an outage: hand the server's Retry-After to
+    // the cache, which owns the cooldown (see `throttle.ts`).
+    if (res.status === 429) {
+      return rateLimited(reading(ctx, 'error', RATE_LIMITED_MESSAGE), res, ctx.now)
     }
 
     const config = recordAt(res.json, 'config')

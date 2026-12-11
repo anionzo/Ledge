@@ -225,6 +225,12 @@ export const en: Dictionary = {
     'This provider has no reader for your operating system.',
   'gauge.state.error': 'Read failed',
   'gauge.state.error.body': 'The quota could not be read.',
+  // HTTP 429: the provider asked us to wait. `{duration}` is the real time left.
+  'gauge.rate_limited': 'Rate limited · retry in ~{duration}',
+  'gauge.rate_limited.soon': 'Rate limited · retrying shortly',
+  'gauge.rate_limited.plain': 'Rate limited',
+  'gauge.rate_limited.body':
+    'The provider asked Ledge to slow down. Ledge will not ask again until then, and Refresh will not override it.',
   'gauge.ring.aria': '{name}: {percent} percent of quota used',
   'gauge.ring.aria_unknown': '{name}: usage unknown',
   'gauge.ring.unknown': 'Usage unknown',

@@ -21,6 +21,7 @@ import { buildProviders } from './registry'
 import { keepLastKnown, readingCache, resetQuotaCache, snapshotChanged } from './cache'
 import { makeReading } from './util'
 import { computePace, ringWindow } from './pace'
+import { defaultCooldownFile, readCooldowns, writeCooldowns } from './cooldownStore'
 import { computeSpend, recordBalance } from '../../store/balanceHistory'
 import { recordUsage } from '../../store/usageHistory'
 
@@ -40,10 +41,18 @@ export interface QuotaEngineConfig {
   getSettings: () => GaugeSettings
   /** Injectable clock, in epoch ms. Tests pass a fake; production omits it. */
   now?: () => number
+  /**
+   * Where the 429 cooldown is remembered across restarts. Omitted: the file in
+   * Electron's `userData` (or nowhere when Electron is not running — a plain
+   * test process). `null`: do not persist at all.
+   */
+  cooldownFile?: string | null
 }
 
 let config: QuotaEngineConfig | null = null
 let lastSnapshot: QuotaSnapshot | null = null
+/** Has the saved cooldown been loaded since the engine was last configured? */
+let cooldownLoaded = false
 
 /**
  * Wire the engine to a platform adapter and a settings source.
@@ -56,6 +65,7 @@ export function configureQuota(next: QuotaEngineConfig): void {
   config = next
   lastSnapshot = null
   lastSeverities = new Map()
+  cooldownLoaded = false
   resetQuotaCache()
 }
 
@@ -64,7 +74,32 @@ export function resetQuotaEngine(): void {
   config = null
   lastSnapshot = null
   lastSeverities = new Map()
+  cooldownLoaded = false
+  readingCache.setThrottlePersistence(null)
   resetQuotaCache()
+}
+
+/**
+ * Load the remembered 429 cooldown once, and start saving changes to it.
+ *
+ * Lazy (first refresh) rather than in `configureQuota`: that runs at the top
+ * of startup, before anything needs the file, and resolving `userData` there
+ * would make configuring the engine depend on Electron. Everything here is
+ * best-effort — a cooldown file that cannot be read or written costs the user
+ * a restart's worth of memory, never a refresh.
+ */
+function ensureCooldownLoaded(cfg: QuotaEngineConfig, now: number): void {
+  if (cooldownLoaded) return
+  cooldownLoaded = true
+  const file = cfg.cooldownFile === undefined ? defaultCooldownFile() : cfg.cooldownFile
+  if (!file) {
+    readingCache.setThrottlePersistence(null)
+    return
+  }
+  readingCache.hydrateThrottles(readCooldowns(file, now))
+  readingCache.setThrottlePersistence((entries) => {
+    writeCooldowns(file, entries)
+  })
 }
 
 /**
@@ -221,7 +256,9 @@ function noticeCriticalCrossings(readings: readonly QuotaReading[]): void {
  * Run one refresh cycle.
  *
  * `force` bypasses the per-provider TTL and the backoff window — it is what
- * the manual refresh button and the `permission-required` retry use.
+ * the manual refresh button and the `permission-required` retry use. It does
+ * NOT bypass a 429 cooldown: a provider that asked us to wait is not sent a
+ * request until it is time, however the refresh was triggered.
  */
 export async function refresh(options: { force?: boolean } = {}): Promise<QuotaSnapshot> {
   const cfg = await resolveConfig()
@@ -232,6 +269,8 @@ export async function refresh(options: { force?: boolean } = {}): Promise<QuotaS
     alertThreshold: clampThreshold(gauge.alertThreshold),
     now
   }
+
+  ensureCooldownLoaded(cfg, now)
 
   const providers = buildProviders(gauge)
 

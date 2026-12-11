@@ -31,7 +31,16 @@ import path from 'node:path'
 import type { QuotaProvider, ReadContext } from '../provider'
 import type { QuotaReading, QuotaState } from '../../../../shared/types/quota'
 import { httpsRequest } from '../http'
-import { asRecord, coercePercent, errorMessage, makeReading, makeWindow, toIsoInstant } from '../util'
+import {
+  asRecord,
+  coercePercent,
+  errorMessage,
+  makeReading,
+  makeWindow,
+  rateLimited,
+  RATE_LIMITED_MESSAGE,
+  toIsoInstant
+} from '../util'
 
 const USAGE_URL = 'https://api2.cursor.sh/aiserver.v1.DashboardService/GetCurrentPeriodUsage'
 const TOKEN_KEY = 'cursorAuth/accessToken'
@@ -219,6 +228,12 @@ async function read(ctx: ReadContext): Promise<QuotaReading> {
       // gate), not a bad session token — re-authenticating cannot fix a
       // permission gate, so this must not tell the user to sign in again.
       return reading(ctx, 'error', 'Usage blocked for this account (HTTP 403) — not a sign-in problem', modelName)
+    }
+
+    // HTTP 429 is a throttle, not an outage: hand the server's Retry-After to
+    // the cache, which owns the cooldown (see `throttle.ts`).
+    if (res.status === 429) {
+      return rateLimited(reading(ctx, 'error', RATE_LIMITED_MESSAGE, modelName), res, ctx.now)
     }
 
     const plan = asRecord(asRecord(res.json)?.planUsage)

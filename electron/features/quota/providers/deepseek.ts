@@ -32,7 +32,16 @@ import path from 'node:path'
 import type { QuotaProvider, ReadContext } from '../provider'
 import type { QuotaBalance, QuotaReading, QuotaState } from '../../../../shared/types/quota'
 import { httpsRequest } from '../http'
-import { arrayAt, asRecord, errorMessage, makeReading, moneyString, parseJsonSafe } from '../util'
+import {
+  arrayAt,
+  asRecord,
+  errorMessage,
+  makeReading,
+  moneyString,
+  parseJsonSafe,
+  rateLimited,
+  RATE_LIMITED_MESSAGE
+} from '../util'
 
 const BALANCE_URL = 'https://api.deepseek.com/user/balance'
 
@@ -173,6 +182,11 @@ async function read(ctx: ReadContext): Promise<QuotaReading> {
 
     if (res.status === 401 || res.status === 403) {
       return reading(ctx, 'logged-out', 'API key rejected — check DEEPSEEK_API_KEY')
+    }
+    // HTTP 429 is a throttle, not an outage: hand the server's Retry-After to
+    // the cache, which owns the cooldown (see `throttle.ts`).
+    if (res.status === 429) {
+      return rateLimited(reading(ctx, 'error', RATE_LIMITED_MESSAGE), res, ctx.now)
     }
     if (res.status !== 200 || !res.json) {
       return reading(ctx, 'error', `Balance endpoint unavailable (HTTP ${res.status})`)
