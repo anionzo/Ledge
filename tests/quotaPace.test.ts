@@ -316,6 +316,8 @@ describe('parseStoreText', () => {
       ],
       bad: 'not a list'
     })
-    expect(parseStoreText(text)).toEqual({ claude: [{ at: iso(NOW), percent: 30 }] })
+    // `now` is pinned: the store prunes samples older than 14 days against the
+    // clock, and against the real one this fixture (dated NOW) ages out.
+    expect(parseStoreText(text, NOW)).toEqual({ claude: [{ at: iso(NOW), percent: 30 }] })
   })
 })

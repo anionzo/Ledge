@@ -21,10 +21,13 @@
   /* Not `pointer`: a hand cursor over a panel floating on the desktop reads as
      a web page. Instruments use an arrow. */
   cursor: default;
+  /* Colour on the fast clock; the press scale releases on the base clock, so
+     letting go reads as a settle rather than a snap. */
   transition:
-    background-color var(--bz-close-ms) var(--bz-spring),
-    color var(--bz-close-ms) var(--bz-spring),
-    border-color var(--bz-close-ms) var(--bz-spring);
+    background-color var(--bz-dur-fast) var(--bz-ease-out),
+    color var(--bz-dur-fast) var(--bz-ease-out),
+    border-color var(--bz-dur-fast) var(--bz-ease-out),
+    scale var(--bz-dur-base) var(--bz-ease-out);
 }
 
 .bz-btn[data-size='md'] {
@@ -53,8 +56,11 @@
 }
 
 .bz-btn:active:not(:disabled) {
-  /* A 1px nudge instead of a scale: scaling blurs a hairline border. */
-  translate: 0 1px;
+  /* Tactile press (Playbook 6.4.1): a button gives under the finger by 3% and
+     goes down on the fast clock. Independent `scale`, so it never fights a
+     transform a caller may set. */
+  scale: 0.97;
+  transition-duration: var(--bz-dur-fast);
 }
 
 .bz-btn:disabled {
@@ -84,4 +90,14 @@
 
 .bz-btn-text {
   white-space: nowrap;
+}
+
+/* Reduced motion: no press scale at all — an instant 3% jump is still a jump. */
+@media (prefers-reduced-motion: reduce) {
+  .bz-btn:active:not(:disabled) {
+    scale: none;
+  }
+}
+:root[data-reduce-motion='true'] .bz-btn:active:not(:disabled) {
+  scale: none;
 }

@@ -43,6 +43,10 @@ no proxy, no middleman:
 It **never invents a number**: a provider that can't prove a value shows a dash
 and the reason (not installed, logged out, permission needed, …).
 
+On Windows, Antigravity's token is read **read-only** from Credential Manager and
+never written back. If its access token has expired, Ledge exchanges the refresh
+token for a short-lived one that stays in memory only.
+
 ### Cost Meter
 Real spend, computed honestly. Ledge is a spectator — it can't count tokens per
 request — so it tracks **how much a prepaid balance falls over time** (today /

@@ -21,6 +21,8 @@ import {
   makeReading,
   makeWindow,
   parseJsonSafe,
+  rateLimited,
+  RATE_LIMITED_MESSAGE,
   recordAt,
   toIsoInstant
 } from '../util'
@@ -136,6 +138,12 @@ async function read(ctx: ReadContext): Promise<QuotaReading> {
     }
     if (res.status === 403) {
       return reading(ctx, 'error', 'Usage blocked for this account (HTTP 403)')
+    }
+
+    // HTTP 429 is a throttle, not an outage: hand the server's Retry-After to
+    // the cache, which owns the cooldown (see `throttle.ts`).
+    if (res.status === 429) {
+      return rateLimited(reading(ctx, 'error', RATE_LIMITED_MESSAGE), res, ctx.now)
     }
 
     const usage = asRecord(res.json)?.usage

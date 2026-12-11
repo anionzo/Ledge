@@ -38,7 +38,7 @@
 .bz-flare-curve {
   position: absolute;
   inset: 0;
-  animation: bz-flare-fade var(--bz-open-ms) var(--bz-spring) forwards;
+  animation: bz-flare-fade var(--bz-dur-slow) var(--bz-ease-out) forwards;
 }
 
 .bz-flare-bulge {
@@ -49,7 +49,7 @@
   height: 100%;
   filter: drop-shadow(0 0 10px var(--bz-rim-hairline));
   transform-origin: left center;
-  animation: bz-flare-bulge-in 900ms var(--bz-spring) forwards;
+  animation: bz-flare-bulge-in var(--bz-dur-flare-bulge) var(--bz-ease-out) forwards;
 }
 
 .bz-flare-tick {
@@ -58,7 +58,7 @@
   left: 10px;
   transform: translateY(-50%) scale(0.4);
   opacity: 0;
-  animation: bz-flare-tick-in 700ms var(--bz-spring) 120ms forwards;
+  animation: bz-flare-tick-in var(--bz-dur-flare-tick) var(--bz-ease-out) var(--bz-dur-fast) forwards;
 }
 
 @keyframes bz-flare-bulge-in {
@@ -125,7 +125,7 @@
   background: var(--bz-rim);
   transform: translate(-50%, -50%) scale(0.2);
   opacity: 0;
-  animation: bz-flare-core-pop 620ms var(--bz-spring) forwards;
+  animation: bz-flare-core-pop var(--bz-dur-flare-core) var(--bz-ease-out) forwards;
 }
 
 .bz-flare-spark {
@@ -136,8 +136,8 @@
   background: var(--bz-rim);
   transform: translate(-50%, -50%);
   opacity: 0;
-  animation: bz-flare-spark-out 820ms var(--bz-spring) forwards;
-  animation-delay: calc(var(--bz-spark-i) * 18ms);
+  animation: bz-flare-spark-out var(--bz-dur-flare-spark) var(--bz-ease-out) forwards;
+  animation-delay: calc(var(--bz-spark-i) * var(--bz-flare-spark-step));
 }
 
 @keyframes bz-flare-core-pop {

@@ -10,7 +10,7 @@
   background: color-mix(in srgb, #000 82%, transparent);
   -webkit-backdrop-filter: blur(6px);
   backdrop-filter: blur(6px);
-  animation: bz-lightbox-in var(--bz-fast) var(--bz-spring);
+  animation: bz-lightbox-in var(--bz-dur-fast) var(--bz-ease-out);
 }
 @keyframes bz-lightbox-in {
   from {
@@ -97,7 +97,7 @@
   }
 }
 .bz-lightbox-img {
-  animation: bz-lightbox-img-in var(--bz-base) var(--bz-spring);
+  animation: bz-lightbox-img-in var(--bz-dur-base) var(--bz-ease-out);
 }
 @media (prefers-reduced-motion: reduce) {
   .bz-lightbox-img {

@@ -44,6 +44,7 @@ import { PreviewSheet } from './components/PreviewSheet'
 import { SearchBar } from './components/SearchBar'
 import { SelectionBar } from './components/SelectionBar'
 import { buildDropItems, dropHasContent } from './dragIn'
+import { useDropZone } from './dropZone'
 import { estimateCardHeight, matches, matchesFilter } from './describe'
 import { useShelfStore } from './store'
 import './styles/shelf.css'
@@ -262,28 +263,22 @@ export function App() {
     [setItems, toasts]
   )
 
-  const [dropActive, setDropActive] = useState(false)
-
-  const onDragOver = useCallback((event: DragEvent<HTMLDivElement>) => {
-    if (useShelfStore.getState().draggingId !== null) return
-    if (!dropHasContent(event.dataTransfer)) return
-    event.preventDefault()
-    event.dataTransfer.dropEffect = 'copy'
-    setDropActive(true)
-  }, [])
-
-  const onDragLeave = useCallback((event: DragEvent<HTMLDivElement>) => {
-    const related = event.relatedTarget as Node | null
-    if (related && event.currentTarget.contains(related)) return
-    setDropActive(false)
-  }, [])
+  // Same depth-counted drop zone as the hub (see `dropZone.ts`).
+  const acceptsDrop = useCallback(
+    (event: DragEvent<HTMLElement>) =>
+      useShelfStore.getState().draggingId === null && dropHasContent(event.dataTransfer),
+    []
+  )
+  const dropZone = useDropZone(acceptsDrop)
+  const dropActive = dropZone.phase === 'over'
+  const acceptDrop = dropZone.accept
 
   const onDrop = useCallback(
     (event: DragEvent<HTMLDivElement>) => {
       if (useShelfStore.getState().draggingId !== null) return
       if (!dropHasContent(event.dataTransfer)) return
       event.preventDefault()
-      setDropActive(false)
+      acceptDrop()
       const payloads = buildDropItems(event.dataTransfer)
       if (payloads.length === 0) return
       let chain: Promise<ClipboardItem[]> | null = null
@@ -299,7 +294,7 @@ export function App() {
         })
         .catch(() => toasts.push(t('common.unknown'), 'error'))
     },
-    [setItems, toasts]
+    [setItems, toasts, acceptDrop]
   )
 
   const previewItem = useMemo(
@@ -339,8 +334,9 @@ export function App() {
       className="bz-shelf-root"
       data-text-scale={textScale}
       data-drop-active={dropActive || undefined}
-      onDragOver={onDragOver}
-      onDragLeave={onDragLeave}
+      onDragEnter={dropZone.onDragEnter}
+      onDragOver={dropZone.onDragOver}
+      onDragLeave={dropZone.onDragLeave}
       onDrop={onDrop}
     >
       <Panel
@@ -394,8 +390,8 @@ export function App() {
               onDelete={onDelete}
               onError={(message) => toasts.push(message, 'error')}
             />
-            {dropActive && (
-              <div className="bz-hub-drop" aria-hidden="true">
+            {dropZone.phase !== 'idle' && (
+              <div className="bz-hub-drop" data-phase={dropZone.phase} aria-hidden="true">
                 <span className="bz-hub-drop-label">{t('shelf.drop.hint')}</span>
               </div>
             )}

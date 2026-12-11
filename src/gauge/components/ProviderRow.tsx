@@ -22,6 +22,24 @@ import { ProviderBrandIcon } from './ProviderBrandIcon'
 import { BalanceMeter } from './BalanceMeter'
 import '../styles/provider-row.css'
 
+/**
+ * The words for a throttled provider, or null when it is not throttled.
+ *
+ * Built here from the real `retryAt` rather than shown from the provider's own
+ * message, which is English-only and carries no time. Rounded UP to the minute:
+ * "retry in ~2m" at 90 s left is true; "~1m" would send the user back early to
+ * hit the same wall.
+ */
+export function rateLimitText(reading: QuotaReading, now: number): string | null {
+  if (!reading.rateLimit) return null
+  const remaining = msUntil(reading.rateLimit.retryAt, now)
+  if (remaining === null) return t('gauge.rate_limited.plain')
+  if (remaining <= 0) return t('gauge.rate_limited.soon')
+  return t('gauge.rate_limited', {
+    duration: humaniseDuration(Math.ceil(remaining / 60_000) * 60_000)
+  })
+}
+
 export interface ProviderRowProps {
   reading: QuotaReading
   side: PanelSide
@@ -84,7 +102,7 @@ function ProviderRowImpl({ reading, side, onOpenDetail, onRetry, retrying }: Pro
 
       {/* Retry sits outside the row button so it is its own control rather
           than a nested one, which is invalid and unusable by keyboard. */}
-      {status?.retryable && (
+      {status?.retryable && !reading.rateLimit && (
         <div className="bz-provider-recover bz-row">
           <Button size="sm" icon="refresh" onClick={onRetry} disabled={retrying}>
             {t('common.retry')}
@@ -105,7 +123,19 @@ function ProviderRowImpl({ reading, side, onOpenDetail, onRetry, retrying }: Pro
 function StatusLine({ reading }: { reading: QuotaReading }) {
   const now = useCoarseNow()
 
+  const throttle = rateLimitText(reading, now)
+
   if (reading.state !== 'ok') {
+    // A throttle is a wait, not a fault: say so, with the time, and skip the
+    // provider's English-only message.
+    if (throttle) {
+      return (
+        <span className="bz-provider-status bz-row">
+          <Icon name="info" size={11} />
+          <span className="bz-truncate">{throttle}</span>
+        </span>
+      )
+    }
     const status = presentState(reading.state)
     return (
       <span className="bz-provider-status bz-row">
@@ -148,9 +178,9 @@ function StatusLine({ reading }: { reading: QuotaReading }) {
             carries the failing refresh's cause (see `keepLastKnown` in
             `cache.ts`), so "offline" and "rate limited" stay distinguishable
             instead of collapsing into one generic marker. */}
-        {reading.message && (
-          <span className="bz-provider-message bz-truncate" title={reading.message}>
-            {reading.message}
+        {(throttle ?? reading.message) && (
+          <span className="bz-provider-message bz-truncate" title={throttle ?? reading.message ?? ''}>
+            {throttle ?? reading.message}
           </span>
         )}
         {reading.stale && (
@@ -198,9 +228,9 @@ function StatusLine({ reading }: { reading: QuotaReading }) {
           is the failing refresh's cause rather than a generic one (see
           `keepLastKnown` in `cache.ts`). Either way, an `ok` reading with a
           message was previously shown as a bare dash and no explanation. */}
-      {reading.message && (
-        <span className="bz-provider-message bz-truncate" title={reading.message}>
-          {reading.message}
+      {(throttle ?? reading.message) && (
+        <span className="bz-provider-message bz-truncate" title={throttle ?? reading.message ?? ''}>
+          {throttle ?? reading.message}
         </span>
       )}
       {reading.stale && (

@@ -38,9 +38,18 @@
 
 button.bz-chip {
   cursor: default;
-  transition: color var(--bz-close-ms) var(--bz-spring),
-    border-color var(--bz-close-ms) var(--bz-spring),
-    background-color var(--bz-close-ms) var(--bz-spring);
+  transition:
+    color var(--bz-dur-fast) var(--bz-ease-out),
+    border-color var(--bz-dur-fast) var(--bz-ease-out),
+    background-color var(--bz-dur-fast) var(--bz-ease-out),
+    scale var(--bz-dur-base) var(--bz-ease-out);
+}
+
+/* Chips give more than buttons under a press (0.94 vs 0.97) — they are
+   smaller, and a 3% dip on an 18px pill is not felt. */
+button.bz-chip:active {
+  scale: 0.94;
+  transition-duration: var(--bz-dur-fast);
 }
 
 button.bz-chip:hover {
@@ -74,4 +83,13 @@ button.bz-chip[aria-pressed='true'] {
 .bz-chip[data-tone='accent'] {
   color: var(--bz-rim);
   border-color: var(--bz-rim-hairline);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button.bz-chip:active {
+    scale: none;
+  }
+}
+:root[data-reduce-motion='true'] button.bz-chip:active {
+  scale: none;
 }

@@ -16,7 +16,7 @@ import type { PanelSide } from '../../../shared/types/settings'
 import { invoke, send } from '../../lib/bridge'
 import { elidePath, EM_DASH, humaniseBytes } from '../../lib/format'
 import { t } from '../../i18n'
-import { Button, Chip, Icon, Lightbox, Sheet } from '../../ui'
+import { Button, Chip, Icon, Lightbox, Sheet, useLatest } from '../../ui'
 import { kindIcon, kindLabel, primaryLine } from '../describe'
 import { highlight, type Highlighted } from '../../lib/highlight'
 import '../styles/preview-sheet.css'
@@ -34,7 +34,7 @@ export interface PreviewSheetProps {
 }
 
 export function PreviewSheet({
-  item,
+  item: liveItem,
   side,
   onClose,
   onCopy,
@@ -43,9 +43,12 @@ export function PreviewSheet({
   onDelete,
   onError
 }: PreviewSheetProps) {
+  // `open` follows the live item; the body keeps the last one so the sheet
+  // can slide out showing what it showed, not an empty frame.
+  const item = useLatest(liveItem)
   return (
     <Sheet
-      open={item !== null}
+      open={liveItem !== null}
       onClose={onClose}
       side={side}
       title={item ? kindLabel(item.data) : t('shelf.preview.title')}

@@ -36,7 +36,7 @@ import {
   setSoundEnabled
 } from '../lib/soundEffects'
 import { t } from '../i18n'
-import { Button, Chip, EmptyState, Lightbox, Panel, PanelHeader, ToastStack } from '../ui'
+import { Button, Chip, EmptyState, Lightbox, Odometer, Panel, PanelHeader, ToastStack } from '../ui'
 import { ClearMenu } from '../shelf/components/ClearMenu'
 import { CopyIndicatorCurve } from '../shelf/components/CopyIndicatorCurve'
 import { FilterTabs } from '../shelf/components/FilterTabs'
@@ -46,6 +46,7 @@ import { PreviewSheet } from '../shelf/components/PreviewSheet'
 import { SearchBar } from '../shelf/components/SearchBar'
 import { SelectionBar } from '../shelf/components/SelectionBar'
 import { buildDropItems, dropHasContent } from '../shelf/dragIn'
+import { useDropZone } from '../shelf/dropZone'
 import { estimateCardHeight, matches, matchesFilter } from '../shelf/describe'
 import { useShelfStore } from '../shelf/store'
 import { ProviderSheet } from '../gauge/components/ProviderSheet'
@@ -390,24 +391,18 @@ export function App() {
   )
 
   // ── Drag-in from the OS ──────────────────────────────────────────────────
-  const [dropActive, setDropActive] = useState(false)
-
-  const onDragOver = useCallback((event: DragEvent<HTMLDivElement>) => {
-    // A card dragged inside the shelf is a native drag whose id is parked in
-    // the store; that is a merge or a no-op, never an add, so leave it to the
-    // cards and never light the OS drop hint for it.
-    if (useShelfStore.getState().draggingId !== null) return
-    if (!dropHasContent(event.dataTransfer)) return
-    event.preventDefault()
-    event.dataTransfer.dropEffect = 'copy'
-    setDropActive(true)
-  }, [])
-
-  const onDragLeave = useCallback((event: DragEvent<HTMLDivElement>) => {
-    const related = event.relatedTarget as Node | null
-    if (related && event.currentTarget.contains(related)) return
-    setDropActive(false)
-  }, [])
+  //
+  // A card dragged inside the shelf is a native drag whose id is parked in the
+  // store; that is a merge or a no-op, never an add, so leave it to the cards
+  // and never light the OS drop hint for it.
+  const acceptsDrop = useCallback(
+    (event: DragEvent<HTMLElement>) =>
+      useShelfStore.getState().draggingId === null && dropHasContent(event.dataTransfer),
+    []
+  )
+  const dropZone = useDropZone(acceptsDrop)
+  const dropActive = dropZone.phase === 'over'
+  const acceptDrop = dropZone.accept
 
   const onDrop = useCallback(
     (event: DragEvent<HTMLDivElement>) => {
@@ -416,7 +411,8 @@ export function App() {
       if (useShelfStore.getState().draggingId !== null) return
       if (!dropHasContent(event.dataTransfer)) return
       event.preventDefault()
-      setDropActive(false)
+      // The wash fades out as accepted instead of vanishing on this frame.
+      acceptDrop()
       const payloads = buildDropItems(event.dataTransfer)
       if (payloads.length === 0) return
       // Added one after another; each returns the fresh list, so the last wins.
@@ -433,7 +429,7 @@ export function App() {
         })
         .catch(() => toasts.push(t('common.unknown'), 'error'))
     },
-    [setItems, toasts]
+    [setItems, toasts, acceptDrop]
   )
 
   const previewItem = useMemo(
@@ -510,7 +506,11 @@ export function App() {
             {t('shelf.incognito.badge')}
           </Chip>
         )}
-        {items.length > 0 && <span className="bz-num">{items.length}</span>}
+        {items.length > 0 && (
+          <span className="bz-num">
+            <Odometer value={String(items.length)} />
+          </span>
+        )}
       </span>
     ) : undefined
 
@@ -525,8 +525,9 @@ export function App() {
       data-text-scale={textScale}
       data-drop-active={dropActive || undefined}
       onMouseLeave={requestClose}
-      onDragOver={onDragOver}
-      onDragLeave={onDragLeave}
+      onDragEnter={dropZone.onDragEnter}
+      onDragOver={dropZone.onDragOver}
+      onDragLeave={dropZone.onDragLeave}
       onDrop={onDrop}
     >
     {/* Outside <Panel> on purpose: the panel translates off-edge when closed,
@@ -648,8 +649,8 @@ export function App() {
           {/* Drop hint and the copy flare live inside the panel overlay so they
               are clipped to the panel, translate off-edge with it when it
               closes, and never paint or intercept clicks outside its bounds. */}
-          {dropActive && (
-            <div className="bz-hub-drop" aria-hidden="true">
+          {dropZone.phase !== 'idle' && (
+            <div className="bz-hub-drop" data-phase={dropZone.phase} aria-hidden="true">
               <span className="bz-hub-drop-label">{t('shelf.drop.hint')}</span>
             </div>
           )}

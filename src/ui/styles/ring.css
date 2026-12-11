@@ -60,8 +60,8 @@
 .bz-ring-value {
   stroke: var(--bz-sev);
   transition:
-    stroke-dashoffset var(--bz-open-ms) var(--bz-spring),
-    filter var(--bz-base) var(--bz-spring);
+    stroke-dashoffset var(--bz-dur-slow) var(--bz-ease-out),
+    filter var(--bz-dur-base) var(--bz-ease-out);
   filter:
     drop-shadow(0 0 2px color-mix(in srgb, var(--bz-sev) 67%, transparent))
     drop-shadow(0 0 6px color-mix(in srgb, var(--bz-sev) 25%, transparent));
@@ -74,7 +74,7 @@
 }
 
 .bz-ring-endpoint {
-  transition: transform var(--bz-open-ms) var(--bz-spring);
+  transition: transform var(--bz-dur-slow) var(--bz-ease-out);
 }
 
 
