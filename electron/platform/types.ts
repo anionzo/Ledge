@@ -80,6 +80,15 @@ export interface PlatformAdapter {
   readSecret(lookup: SecretLookup): Promise<SecretResult>
 
   /**
+   * Read the clipboard's file drop list (CF_HDROP) in-process. Windows only:
+   * every other platform — and a Windows machine whose native bindings failed
+   * to load — returns `null`, and the caller falls back to its own slower
+   * path. Never throws; resolving `[]` means the clipboard genuinely holds an
+   * empty file list.
+   */
+  readFileDropList(): Promise<string[] | null>
+
+  /**
    * Run a user-configured command and capture stdout. The implementation is
    * responsible for validating the executable path before spawning — see
    * `pathValidation` in each platform folder.

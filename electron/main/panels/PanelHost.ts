@@ -18,6 +18,9 @@ import { sharedWorkAreaCache } from '../edge/workAreaCache'
 import type { PlatformAdapter } from '../../platform/types'
 import type { CollapseStrategy, PanelSide, TriggerAlign } from '../../../shared/types/settings'
 import type { PushArgs, PushChannel } from '../../../shared/ipc'
+// Main may import features (never the reverse). The panel's open/close motion
+// is what the drag prestage must yield to — see uiMotion.ts.
+import { noteUiMotion } from '../../features/clipboard/uiMotion'
 
 /** Panels that dock to an edge. The Settings window is an ordinary window. */
 export type EdgePanelId = 'shelf' | 'gauge'
@@ -368,6 +371,10 @@ export class PanelHost {
   #setOpen(open: boolean): void {
     if (this.#open === open) return
     this.#open = open
+    // Both directions animate in the renderer (open/close, --bz-open-ms); any
+    // main-thread stall freezes those frames. Defer best-effort work that can
+    // wait — drag prestaging — until the motion budget is spent.
+    noteUiMotion()
     // A preview does not survive the panel closing. Without this the next
     // open would start already widened, with nothing in the extra space.
     if (!open) this.#extraWidth = 0
