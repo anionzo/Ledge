@@ -22,7 +22,25 @@
   /* Same mirroring as the panel: rounded on the inner edge, square against
      the screen edge. */
   border-radius: inherit;
-  animation: bz-sheet-in var(--bz-open-ms) var(--bz-spring);
+  animation: bz-sheet-in var(--bz-dur-slow) var(--bz-ease-out);
+}
+
+/* Closing: back out toward the edge it came from, quicker than it arrived and
+   flat. It is inert from frame 0 (see Sheet.tsx); this only draws the exit. */
+.bz-sheet[data-leaving] {
+  pointer-events: none;
+  animation: bz-sheet-out var(--bz-dur-fast) var(--bz-ease-out) forwards;
+}
+
+@keyframes bz-sheet-out {
+  from {
+    opacity: 1;
+    translate: 0 0;
+  }
+  to {
+    opacity: 0;
+    translate: var(--bz-sheet-from, 24px) 0;
+  }
 }
 
 /* Enters from the inner edge — the direction the panel itself opens. */
@@ -70,7 +88,7 @@
   height: var(--bz-header-h);
   padding: 0 var(--bz-space-2);
   border-bottom: 1px solid var(--bz-rule);
-  animation: bz-sheet-child-in var(--bz-fast) var(--bz-spring) both;
+  animation: bz-sheet-child-in var(--bz-dur-base) var(--bz-ease-out) both;
 }
 
 .bz-sheet-title {
@@ -89,8 +107,8 @@
   padding: var(--bz-space-3);
   scrollbar-width: thin;
   scrollbar-color: var(--bz-rule) transparent;
-  animation: bz-sheet-child-in var(--bz-fast) var(--bz-spring) both;
-  animation-delay: 30ms;
+  animation: bz-sheet-child-in var(--bz-dur-base) var(--bz-ease-out) both;
+  animation-delay: var(--bz-stagger);
 }
 
 .bz-sheet-footer {
@@ -100,16 +118,17 @@
   gap: var(--bz-space-2);
   padding: var(--bz-space-2) var(--bz-space-3);
   border-top: 1px solid var(--bz-rule);
-  animation: bz-sheet-child-in var(--bz-fast) var(--bz-spring) both;
-  animation-delay: 60ms;
+  animation: bz-sheet-child-in var(--bz-dur-base) var(--bz-ease-out) both;
+  animation-delay: calc(var(--bz-stagger) * 2);
 }
 
 .bz-panel[data-side='right'] .bz-sheet-footer {
   flex-direction: row-reverse;
 }
 
-/* Reduced motion: keep the fade so the sheet still visibly arrives, drop the
-   slide/settle so nothing moves across the screen. */
+/* Reduced motion: the tokens already zero every duration and the stagger;
+   the offsets are zeroed too so nothing could travel even if a duration were
+   to resolve. */
 @media (prefers-reduced-motion: reduce) {
   .bz-sheet {
     --bz-sheet-from: 0px;
@@ -119,7 +138,7 @@
   .bz-sheet-body,
   .bz-sheet-footer {
     --bz-sheet-child-y: 0px;
-    animation-delay: 0ms;
+    animation-delay: 0s;
   }
 }
 
@@ -131,5 +150,5 @@
 :root[data-reduce-motion='true'] .bz-sheet-body,
 :root[data-reduce-motion='true'] .bz-sheet-footer {
   --bz-sheet-child-y: 0px;
-  animation-delay: 0ms;
+  animation-delay: 0s;
 }

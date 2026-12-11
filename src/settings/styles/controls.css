@@ -109,8 +109,8 @@
   border-radius: 9px;
   background: var(--bz-panel-2);
   transition:
-    background-color var(--bz-close-ms) var(--bz-spring),
-    border-color var(--bz-close-ms) var(--bz-spring);
+    background-color var(--bz-dur-fast) var(--bz-ease-out),
+    border-color var(--bz-dur-fast) var(--bz-ease-out);
 }
 
 .bz-switch-thumb {
@@ -121,9 +121,11 @@
   height: 12px;
   border-radius: 50%;
   background: var(--bz-ink-3);
+  /* The thumb is a glide: it travels, so it gets the spring and its own
+     duration; colour follows on the fast clock. */
   transition:
-    translate var(--bz-close-ms) var(--bz-spring),
-    background-color var(--bz-close-ms) var(--bz-spring);
+    translate var(--bz-dur-glide) var(--bz-ease-glide),
+    background-color var(--bz-dur-fast) var(--bz-ease-out);
 }
 
 .bz-switch input:checked ~ .bz-switch-track {
@@ -144,6 +146,8 @@
 /* ── Segmented ───────────────────────────────────────────────────────────── */
 
 .bz-segmented {
+  /* Positioning context for the sliding pill. */
+  position: relative;
   display: inline-flex;
   border: 1px solid var(--bz-rule);
   border-radius: var(--bz-radius-sm);
@@ -164,6 +168,12 @@
   font-size: var(--bz-text-sm);
   cursor: default;
   white-space: nowrap;
+  /* Above the pill. */
+  position: relative;
+  z-index: 1;
+  transition:
+    color var(--bz-dur-fast) var(--bz-ease-out),
+    background-color var(--bz-dur-fast) var(--bz-ease-out);
 }
 
 .bz-segment:first-child {
@@ -175,9 +185,16 @@
   background: var(--bz-panel-2);
 }
 
-.bz-segment[aria-checked='true'] {
-  background: var(--bz-rim-soft);
+.bz-segment[aria-checked='true'],
+.bz-segment[aria-checked='true']:hover {
+  /* The fill is the shared pill underneath; it travels between segments. */
+  background: transparent;
   color: var(--bz-rim);
+}
+
+/* The segments meet the pill flush; the group's own radius clips its ends. */
+.bz-segment-pill {
+  background: var(--bz-rim-soft);
 }
 
 /* ── Slider ──────────────────────────────────────────────────────────────── */
@@ -221,7 +238,7 @@
   border-radius: 50%;
   border: none;
   background: var(--bz-rim);
-  transition: transform var(--bz-fast) var(--bz-spring);
+  transition: transform var(--bz-dur-fast) var(--bz-ease-out);
 }
 
 .bz-slider input[type='range']::-moz-range-thumb {
@@ -230,7 +247,7 @@
   border-radius: 50%;
   border: none;
   background: var(--bz-rim);
-  transition: transform var(--bz-fast) var(--bz-spring);
+  transition: transform var(--bz-dur-fast) var(--bz-ease-out);
 }
 
 .bz-slider input[type='range']:hover::-webkit-slider-thumb,
@@ -292,7 +309,7 @@
 /* A snapped commit pulses the readout once — the magnetic settle is felt in
    the number, since the native thumb resists a real position transition. */
 .bz-slider-value[data-settling] {
-  animation: bz-slider-settle var(--bz-fast) var(--bz-spring);
+  animation: bz-slider-settle var(--bz-dur-base) var(--bz-ease-out);
 }
 
 @keyframes bz-slider-settle {
@@ -464,11 +481,14 @@
   height: 7px;
   border-radius: 50%;
   background: var(--bz-rim);
-  animation: bz-hotkey-pulse 1.1s ease-in-out infinite;
+  /* Loops only while a shortcut is actually being recorded (a live state the
+     user started and ends), never at rest. */
+  animation: bz-hotkey-pulse var(--bz-dur-breathe) var(--bz-ease-inout) infinite;
 }
 
-/* The 1.1s is a literal, not a motion token, so the token strategy does not
-   zero it — guard it explicitly for both reduced-motion signals. */
+/* The breathe token is not zeroed by the reduced-motion blocks (a zero-length
+   infinite loop is meaningless), so the loop is removed explicitly for both
+   signals. */
 @media (prefers-reduced-motion: reduce) {
   .bz-hotkey-pulse {
     animation: none;

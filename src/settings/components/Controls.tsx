@@ -18,7 +18,7 @@ import {
   type KeyboardEvent,
   type ReactNode
 } from 'react'
-import { Icon, type IconName } from '../../ui'
+import { Icon, useSlidingIndicator, type IconName } from '../../ui'
 import { t } from '../../i18n'
 import '../styles/controls.css'
 
@@ -134,6 +134,11 @@ export function Segmented<T extends string>({
   onChange: (next: T) => void
   label: string
 }) {
+  // One pill glides under the checked segment (see useSlidingIndicator); it is
+  // placed without motion on first render and whenever the labels reflow.
+  const groupRef = useRef<HTMLDivElement>(null)
+  const pillRef = useSlidingIndicator(groupRef, value)
+
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const index = options.findIndex((option) => option.value === value)
     if (index < 0) return
@@ -145,7 +150,13 @@ export function Segmented<T extends string>({
   }
 
   return (
-    <div className="bz-segmented" role="radiogroup" aria-label={label} onKeyDown={onKeyDown}>
+    <div
+      ref={groupRef}
+      className="bz-segmented"
+      role="radiogroup"
+      aria-label={label}
+      onKeyDown={onKeyDown}
+    >
       {options.map((option) => {
         const active = option.value === value
         return (
@@ -163,6 +174,8 @@ export function Segmented<T extends string>({
           </button>
         )
       })}
+      {/* Last, so `.bz-segment:first-child` still finds the first segment. */}
+      <span ref={pillRef} className="bz-indicator bz-segment-pill" aria-hidden="true" />
     </div>
   )
 }

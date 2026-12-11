@@ -39,7 +39,15 @@
   font-size: var(--bz-text-sm);
   line-height: 1.35;
   max-width: 100%;
-  animation: bz-toast-in var(--bz-fast) var(--bz-spring);
+  animation: bz-toast-in var(--bz-dur-base) var(--bz-ease-out);
+}
+
+/* Dismissed: leaves the way it arrived (back down, smaller, fading), in the
+   short close time. It is already inert and aria-hidden; this is only the
+   picture catching up. */
+.bz-toast[data-leaving] {
+  pointer-events: none;
+  animation: bz-toast-out var(--bz-dur-fast) var(--bz-ease-out) forwards;
 }
 
 /* Errors get the critical hue on the mark and a tinted edge, not a filled
@@ -66,6 +74,9 @@
   background: transparent;
   color: var(--bz-ink-3);
   cursor: default;
+  transition:
+    color var(--bz-dur-fast) var(--bz-ease-out),
+    background-color var(--bz-dur-fast) var(--bz-ease-out);
 }
 
 .bz-toast-dismiss:hover {
@@ -83,6 +94,19 @@
     opacity: 1;
     translate: 0 0;
     scale: 1;
+  }
+}
+
+@keyframes bz-toast-out {
+  from {
+    opacity: 1;
+    translate: 0 0;
+    scale: 1;
+  }
+  to {
+    opacity: 0;
+    translate: 0 var(--bz-toast-from, 8px);
+    scale: var(--bz-toast-scale-from, 0.96);
   }
 }
 

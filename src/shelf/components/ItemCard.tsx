@@ -27,7 +27,17 @@
  * With `previewEnabled` off there is no sheet, so every kind copies on click
  * and double-click does nothing.
  */
-import { memo, useRef, useState, type DragEvent, type MouseEvent, type PointerEvent, type Ref } from 'react'
+import {
+  memo,
+  useEffect,
+  useReducer,
+  useRef,
+  useState,
+  type DragEvent,
+  type MouseEvent,
+  type PointerEvent,
+  type Ref
+} from 'react'
 import type {
   ClipboardItem,
   DragRequest,
@@ -40,7 +50,9 @@ import { playCardExpandSound } from '../../lib/soundEffects'
 import { parseUrlPreview } from '../../lib/urlPreview'
 import { humaniseAgo } from '../../lib/format'
 import { t } from '../../i18n'
-import { Icon } from '../../ui'
+import { readDurationMs } from '../../design/motion'
+import { Fold, Icon } from '../../ui'
+import { DROP_IDLE, dropZoneReducer } from '../dropZone'
 import {
   accessibleName,
   isImageExt,
@@ -120,7 +132,21 @@ function ItemCardImpl({
   const request: DragRequest = { itemId: item.id, memberIndex: null }
 
   const [expanded, setExpanded] = useState(false)
-  const [dropTarget, setDropTarget] = useState(false)
+  // Merge target state: the same enter/leave depth counter as the hub's drop
+  // zone, so the halo does not flicker while the dragged card crosses this
+  // card's own children. `accepted` is the one-shot stick after a drop.
+  const [drop, dispatchDrop] = useReducer(dropZoneReducer, DROP_IDLE)
+  const dropTarget = drop.phase === 'over'
+  const stuck = drop.phase === 'accepted'
+
+  useEffect(() => {
+    if (drop.phase !== 'leaving' && drop.phase !== 'accepted') return
+    // `leaving` has nothing to fade on a card; `accepted` lasts as long as the
+    // stick animation, which is zero under reduced motion.
+    const ms = drop.phase === 'accepted' ? readDurationMs('--bz-dur-slow') : 0
+    const timer = setTimeout(() => dispatchDrop({ type: 'settled' }), ms)
+    return () => clearTimeout(timer)
+  }, [drop.phase])
 
   const setDraggingId = useShelfStore((s) => s.setDraggingId)
 
@@ -209,25 +235,29 @@ function ItemCardImpl({
     return dragging !== null && dragging !== item.id
   }
 
+  const onDragEnter = (event: DragEvent<HTMLDivElement>) => {
+    if (!draggingOther()) return
+    event.preventDefault()
+    dispatchDrop({ type: 'enter' })
+  }
+
   const onDragOver = (event: DragEvent<HTMLDivElement>) => {
     if (!draggingOther()) return
     event.preventDefault()
     event.stopPropagation()
-    if (!dropTarget) setDropTarget(true)
+    if (!dropTarget) dispatchDrop({ type: 'over' })
   }
 
-  const onDragLeave = (event: DragEvent<HTMLDivElement>) => {
-    const related = event.relatedTarget as Node | null
-    if (related && event.currentTarget.contains(related)) return
-    setDropTarget(false)
-  }
+  // Counted, never inspected: `relatedTarget` on a drag event is not reliable
+  // enough on Electron to tell "onto a child" from "off the card".
+  const onDragLeave = () => dispatchDrop({ type: 'leave' })
 
   const onDrop = (event: DragEvent<HTMLDivElement>) => {
     const source = useShelfStore.getState().draggingId
     if (source === null || source === item.id) return
     event.preventDefault()
     event.stopPropagation()
-    setDropTarget(false)
+    dispatchDrop({ type: 'drop' })
     setDraggingId(null)
     onMerge(source, item.id)
   }
@@ -313,10 +343,12 @@ function ItemCardImpl({
       data-selected={selected || undefined}
       data-pinned={item.pinned || undefined}
       data-drop-target={dropTarget || undefined}
+      data-stick={stuck || undefined}
       data-expanded={expanded || undefined}
       draggable
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}
+      onDragEnter={onDragEnter}
       onDragOver={onDragOver}
       onDragLeave={onDragLeave}
       onDrop={onDrop}
@@ -412,8 +444,13 @@ function ItemCardImpl({
         </div>
       </div>
 
-      {isStack && expanded && data.kind === 'stack' && (
-        <StackMembers item={item} data={data} onError={onError} />
+      {/* The fold is always present on a stack, so unfolding animates the
+          row track (glide open, short flat close) and nothing moves on first
+          mount; the members themselves only mount while it is open. */}
+      {isStack && data.kind === 'stack' && (
+        <Fold open={expanded}>
+          <StackMembers item={item} data={data} onError={onError} />
+        </Fold>
       )}
     </div>
   )

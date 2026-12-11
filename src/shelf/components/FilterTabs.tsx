@@ -16,9 +16,9 @@
  * tabindex keeps the whole row one tab stop, so the filter is reachable from
  * the keyboard without landing on five separate stops between search and list.
  */
-import type { KeyboardEvent } from 'react'
+import { useRef, type KeyboardEvent } from 'react'
 import type { ItemFilter } from '../describe'
-import { Icon, type IconName } from '../../ui'
+import { Icon, useSlidingIndicator, type IconName } from '../../ui'
 import { t } from '../../i18n'
 import { playButtonClickSound } from '../../lib/soundEffects'
 import '../styles/filter-tabs.css'
@@ -40,6 +40,11 @@ const FILTER_ICONS: Record<ItemFilter, IconName> = {
 }
 
 export function FilterTabs({ value, onChange }: FilterTabsProps) {
+  // One rim pill glides under the checked filter instead of each pill
+  // repainting its own fill; placed directly on first render.
+  const groupRef = useRef<HTMLDivElement>(null)
+  const pillRef = useSlidingIndicator(groupRef, value)
+
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const index = FILTERS.indexOf(value)
     const delta =
@@ -59,6 +64,7 @@ export function FilterTabs({ value, onChange }: FilterTabsProps) {
 
   return (
     <div
+      ref={groupRef}
       className="bz-filters bz-row"
       role="radiogroup"
       aria-label={t('shelf.filter.label')}
@@ -89,6 +95,7 @@ export function FilterTabs({ value, onChange }: FilterTabsProps) {
           </button>
         )
       })}
+      <span ref={pillRef} className="bz-indicator bz-filter-pill" aria-hidden="true" />
     </div>
   )
 }

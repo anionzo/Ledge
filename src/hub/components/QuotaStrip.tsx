@@ -19,7 +19,7 @@ import { memo } from 'react'
 import type { QuotaReading, QuotaSeverity } from '../../../shared/types/quota'
 import type { PanelSide } from '../../../shared/types/settings'
 import { t } from '../../i18n'
-import { Icon } from '../../ui'
+import { Fold, Icon, Odometer } from '../../ui'
 import { ProviderRow } from '../../gauge/components/ProviderRow'
 import { ProviderBrandIcon } from '../../gauge/components/ProviderBrandIcon'
 import { dotSeverity, hasNumber, isBalance } from '../../gauge/readings'
@@ -107,8 +107,11 @@ function QuotaStripImpl({
                     size={13}
                     className="bz-quota-chip-glyph"
                   />
+                  {/* The figure rolls only when the text actually changes; a
+                      poll that returns the same number leaves it still. The
+                      content is exactly `value` — presentation only. */}
                   <span className="bz-quota-chip-val" data-severity={valSeverity}>
-                    {value}
+                    <Odometer value={value} />
                   </span>
                 </button>
               )
@@ -130,7 +133,10 @@ function QuotaStripImpl({
         </button>
       </div>
 
-      {expanded && (
+      {/* Always mounted, so the strip never animates on first render; the
+          rows only mount while open. Opens on the glide spring, closes short
+          and flat. */}
+      <Fold open={expanded} className="bz-quota-fold">
         <div className="bz-quota-panel" role="region" aria-label={t('gauge.title')}>
           {readings.length === 0 ? (
             <p className="bz-quota-empty">{t('gauge.empty.body')}</p>
@@ -149,7 +155,7 @@ function QuotaStripImpl({
             </div>
           )}
         </div>
-      )}
+      </Fold>
     </div>
   )
 }

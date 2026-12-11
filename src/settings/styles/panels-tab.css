@@ -37,9 +37,9 @@
   flex-direction: column;
   overflow: hidden;
   background: var(--bz-panel-2);
-  transition:
-    left var(--bz-open-ms) var(--bz-spring),
-    right var(--bz-open-ms) var(--bz-spring);
+  /* No transition: it used to "animate" left/right, which is both a layout
+     property and, between `0` and `auto`, not interpolable — it only ever
+     jumped. The dock-side preview simply shows the chosen side. */
 }
 
 /* Same rim hairline and same asymmetric radius as the real frame: rounded on
